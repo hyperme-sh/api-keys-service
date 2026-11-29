@@ -260,16 +260,16 @@ authorization are unchanged. No new collection or provisioning is enabled.
 ## Verify an Azure runtime release
 
 The main-only **Publish the qualified runtime version to Azure** workflow
-copies an existing GHCR version tag to `acrfybercg47.azurecr.io/api-keys-service`.
-Use the authorized `vX.Y.Z` and the successful `package.yml` run that recorded
-the version's source commit and TEST image digest. The workflow saves an
-attested `runtime-release-manifest.json` in its Actions artifacts.
+publishes the qualified image under the authorized `vX.Y.Z` in the release
+registry. Supply the successful main `package.yml` run that qualified the version.
+The publisher records the attested manifest in its successful run summary.
 
-Download that manifest from the successful mirror run and verify it:
+Decode the base64 value labeled `ACR manifest base64` in that summary:
 
 ```sh
-gh attestation verify runtime-release-manifest.json --repo "$(jq -r .repository runtime-release-manifest.json)" \
-  --signer-workflow "$(jq -r .repository runtime-release-manifest.json)/.github/workflows/publish-azure-runtime.yml" \
+printf '%s' "$MANIFEST_BASE64" | base64 -d > runtime-release-manifest.json
+gh attestation verify runtime-release-manifest.json --repo hyperme-sh/api-keys-service \
+  --signer-workflow hyperme-sh/api-keys-service/.github/workflows/publish-azure-runtime.yml \
   --source-ref refs/heads/main
 ```
 

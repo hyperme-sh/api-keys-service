@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Existing authorized vX.Y.Z source and GHCR image tag
+        description: Existing authorized vX.Y.Z source tag
         required: true
         type: string
       test_run:
-        description: Successful main runtime qualification run for this version
+        description: Successful runtime qualification run for this version
         required: true
         type: string
 
@@ -33,7 +33,7 @@ jobs:
       TEST_RUN: ${{ inputs.test_run }}
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
-      receipt: ${{ steps.manifest.outputs.receipt }}
+      manifest: ${{ steps.manifest.outputs.manifest }}
     steps:
       - name: Bind the release manifest to successful TEST qualification
         id: manifest
@@ -45,33 +45,31 @@ jobs:
           revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION_TAG" --jq .sha)
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN")
-          attempt=$(jq -er --arg sha "$revision" '
+          attempt=$(jq -er --arg sha "$revision" --arg version "$VERSION_TAG" '
             select(.head_sha == $sha and .head_branch == "main" and .event == "push"
                    and .path == ".github/workflows/package.yml" and .conclusion == "success")
             | .run_attempt | select(type == "number" and . > 0)
           ' <<< "$run")
-          receipt="$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -m 700 -- "$receipt"
-          gh run download "$TEST_RUN" --repo "$GITHUB_REPOSITORY" \
-            --name "acr-test-manifest-$attempt" --dir "$receipt"
-          digest=$(jq -er --arg sha "$revision" --arg image "ghcr.io/hyperme-sh/api-keys-service/runtime" --arg run "$TEST_RUN" '
-            select(.schema == 1 and .source_sha == $sha and .image == $image and .test_run_id == $run)
-            | .digest | select(test("^sha256:[a-f0-9]{64}$"))
-          ' "$receipt/acr-test-manifest.json")
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/release-admission.yml/runs" \
+            -f event=push -f branch="$VERSION_TAG" -f head_sha="$revision" --paginate --slurp |
+            jq -e --arg tag "$VERSION_TAG" --arg sha "$revision" '
+              [.[].workflow_runs[] | select(.head_branch == $tag and .head_sha == $sha and .event == "push")]
+              | max_by(.id) | .conclusion == "success"
+            ' >/dev/null
+          digest=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN/attempts/$attempt/jobs" |
+            jq -er '[.[].jobs[] | select(.conclusion == "success" and (.name | test("^Qualified OCI sha256:[a-f0-9]{64}$")))
+              | .name | sub("^Qualified OCI "; "")] | select(length == 1) | .[0]')
+          work="$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$work"
+          path="$work/runtime-release-manifest.json"
           jq -cn --arg repository "$GITHUB_REPOSITORY" --arg image "ghcr.io/hyperme-sh/api-keys-service/runtime" \
             --arg source_sha "$revision" --arg version "$VERSION_TAG" --arg digest "$digest" \
-            --arg test_run_id "$TEST_RUN" --arg acr_image "acrfybercg47.azurecr.io/api-keys-service" \
-            '{schema:1, $repository, $image, $acr_image, $version, $source_sha, $digest, $test_run_id}' \
-            > "$receipt/runtime-release-manifest.json"
-          printf 'digest=%s\nreceipt=%s\n' "$digest" "$receipt" >> "$GITHUB_OUTPUT"
+            --arg test_run_id "$TEST_RUN" --arg acr_repository "api-keys-service" \
+            '{schema:1, $repository, $image, $acr_repository, $version, $source_sha, $digest, $test_run_id}' > "$path"
+          printf 'digest=%s\npath=%s\nmanifest=%s\n' "$digest" "$path" "$(base64 -w0 "$path")" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         with:
-          subject-path: ${{ steps.manifest.outputs.receipt }}/runtime-release-manifest.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: runtime-release-manifest-${{ github.run_attempt }}
-          path: ${{ steps.manifest.outputs.receipt }}/runtime-release-manifest.json
-          if-no-files-found: error
+          subject-path: ${{ steps.manifest.outputs.path }}
       - name: Remove job-local files
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -83,16 +81,16 @@ jobs:
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
-      actions: read
       attestations: read
       contents: read
-      packages: read
+      packages: write
       id-token: write
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION_TAG: ${{ inputs.version }}
       TEST_RUN: ${{ inputs.test_run }}
       DIGEST: ${{ needs.sign.outputs.digest }}
+      MANIFEST: ${{ needs.sign.outputs.manifest }}
     steps:
       - name: Verify the signed release manifest
         shell: bash
@@ -101,14 +99,13 @@ jobs:
           work="$RUNNER_TEMP/acr-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           mkdir -m 700 -- "$work" "$work/azure" "$work/docker"
           printf 'AZURE_CONFIG_DIR=%s/azure\nDOCKER_CONFIG=%s/docker\n' "$work" "$work" >> "$GITHUB_ENV"
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-            --name "runtime-release-manifest-$GITHUB_RUN_ATTEMPT" --dir "$work"
+          printf '%s' "$MANIFEST" | base64 -d > "$work/runtime-release-manifest.json"
           gh attestation verify "$work/runtime-release-manifest.json" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-azure-runtime.yml" \
             --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
           jq -e --arg version "$VERSION_TAG" --arg digest "$DIGEST" --arg run "$TEST_RUN" \
             '.version == $version and .digest == $digest and .test_run_id == $run
-             and .image == "ghcr.io/hyperme-sh/api-keys-service/runtime" and .acr_image == "acrfybercg47.azurecr.io/api-keys-service"' \
+             and .image == "ghcr.io/hyperme-sh/api-keys-service/runtime" and .acr_repository == "api-keys-service"' \
             "$work/runtime-release-manifest.json" >/dev/null
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
         with:
@@ -116,11 +113,14 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Copy the version and verify both registry manifests
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          registry=acrfybercg47
+          registry=${ACR_NAME:?Configure the designated release registry}
+          [[ "$registry" =~ ^[a-z0-9]{5,50}$ ]]
           server="$registry.azurecr.io"
           source="ghcr.io/hyperme-sh/api-keys-service/runtime:$VERSION_TAG"
           target="$server/api-keys-service:$VERSION_TAG"
@@ -133,15 +133,24 @@ jobs:
           manifest_digest() {
             docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'
           }
+          ensure_version() {
+            local ref=$1 observed error
+            if observed=$(manifest_digest "$ref" 2>"$DOCKER_CONFIG/lookup.err"); then
+              [[ "$observed" == "$DIGEST" ]] || return 1
+            else
+              error=$(cat "$DOCKER_CONFIG/lookup.err")
+              if [[ "$error" == "ERROR: $ref: not found" || "$error" == "$ref: not found" ||
+                    "$error" == "no such manifest: $ref" || "$error" == "manifest unknown" ]]; then
+                docker buildx imagetools create --prefer-index=false --tag "$ref" "ghcr.io/hyperme-sh/api-keys-service/runtime@$DIGEST"
+              else
+                printf '%s\n' "$error" >&2
+                return 1
+              fi
+            fi
+          }
+          ensure_version "$source"
           [[ "$(manifest_digest "$source")" == "$DIGEST" ]]
-          if observed=$(manifest_digest "$target" 2>"$DOCKER_CONFIG/lookup.err"); then
-            [[ "$observed" == "$DIGEST" ]]
-          elif grep -Eiq 'manifest unknown|not found: manifest unknown|manifest tagged by .+ is not found' "$DOCKER_CONFIG/lookup.err"; then
-            docker buildx imagetools create --prefer-index=false --tag "$target" "ghcr.io/hyperme-sh/api-keys-service/runtime@$DIGEST"
-          else
-            cat "$DOCKER_CONFIG/lookup.err" >&2
-            exit 1
-          fi
+          ensure_version "$target"
           [[ "$(manifest_digest "$target")" == "$DIGEST" ]]
           [[ "$(manifest_digest "$source")" == "$DIGEST" ]]
           az acr repository update --name "$registry" --image "api-keys-service:$VERSION_TAG" \
@@ -150,6 +159,7 @@ jobs:
             jq -e --arg digest "$DIGEST" '.digest == $digest and .changeableAttributes.writeEnabled == false
               and .changeableAttributes.deleteEnabled == false and .changeableAttributes.readEnabled == true' >/dev/null
           printf 'Mirrored %s to %s (%s)\n' "$source" "$target" "$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'ACR manifest base64: %s\n' "$MANIFEST" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Remove job-local credentials and files
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/acr-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
