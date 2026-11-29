@@ -8,6 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = (ROOT / '.github/workflows/publish-azure-runtime.yml').read_text()
+PUBLISH = (ROOT / '.github/workflows/publish-azure-runtime-image.yml').read_text()
 
 
 class AzureRuntimeContract(unittest.TestCase):
@@ -22,16 +23,21 @@ class AzureRuntimeContract(unittest.TestCase):
         self.assertNotIn('azure/login', sign)
         self.assertNotIn('packages: write', sign)
         self.assertIn('attestations: write', sign)
-        self.assertIn('environment: acr-runtime-release', publish)
+        self.assertIn('uses: ./.github/workflows/publish-azure-runtime-image.yml', publish)
+        self.assertIn('workflow_call:', PUBLISH)
+        self.assertIn("github.event_name == 'workflow_dispatch'", PUBLISH)
+        self.assertIn("github.ref == 'refs/heads/main'", PUBLISH)
+        self.assertIn('github.workflow_ref == format(', PUBLISH)
+        self.assertIn('environment: acr-runtime-release', PUBLISH)
         self.assertIn('gh attestation verify', verify)
         self.assertIn('attestations: read', verify)
         self.assertNotIn('packages: write', verify)
-        self.assertNotIn('GH_TOKEN:', publish.split('    steps:', 1)[0])
+        self.assertNotIn('GH_TOKEN:', PUBLISH.split('    steps:', 1)[0])
         self.assertIn('needs: [sign, verify]', publish)
         self.assertIn('needs.sign.outputs.manifest', publish)
 
     def test_version_copy_distinguishes_missing_drift_and_provider_failure(self):
-        definitions = WORKFLOW.split('          manifest_digest() {\n', 1)[1]
+        definitions = PUBLISH.split('          manifest_digest() {\n', 1)[1]
         definitions = definitions.split('          [[ "$(manifest_digest "$source")"', 1)[0]
         script = textwrap.dedent('          manifest_digest() {\n' + definitions)
         # Some owners publish their own GHCR version before the Azure mirror.
