@@ -97,7 +97,7 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker tag "$source" "$target"
           docker push "$target"
-          digest=$(docker buildx imagetools inspect "$target" --format '{{.Manifest.Digest}}')
+          digest=$(docker buildx imagetools inspect "$target" --format '{{printf "%s" .Manifest.Digest}}')
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
           docker pull "$repo@$digest"
           test "$(docker image inspect "$source" --format '{{.Id}}')" = "$(docker image inspect "$repo@$digest" --format '{{.Id}}')"
@@ -105,7 +105,7 @@ jobs:
           main_sha=$(GH_TOKEN="$REGISTRY_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
             docker buildx imagetools create --prefer-index=false --tag "$repo:test" "$repo@$digest"
-            test "$(docker buildx imagetools inspect "$repo:test" --format '{{.Manifest.Digest}}')" = "$digest"
+            test "$(docker buildx imagetools inspect "$repo:test" --format '{{printf "%s" .Manifest.Digest}}')" = "$digest"
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Recover interrupted job-owned runtime fixture

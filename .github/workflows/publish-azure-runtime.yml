@@ -75,17 +75,14 @@ jobs:
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 
-  publish:
+  verify:
     if: github.ref == 'refs/heads/main'
     needs: sign
-    environment: acr-runtime-release
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
-      attestations: read
       contents: read
-      packages: write
-      id-token: write
+      attestations: read
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION_TAG: ${{ inputs.version }}
@@ -97,9 +94,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          work="$RUNNER_TEMP/acr-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          mkdir -m 700 -- "$work" "$work/azure" "$work/docker"
-          printf 'AZURE_CONFIG_DIR=%s/azure\nDOCKER_CONFIG=%s/docker\n' "$work" "$work" >> "$GITHUB_ENV"
+          work=$(mktemp -d "$RUNNER_TEMP/acr-verify.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
           printf '%s' "$MANIFEST" | base64 -d > "$work/runtime-release-manifest.json"
           gh attestation verify "$work/runtime-release-manifest.json" --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-azure-runtime.yml" \
@@ -108,6 +104,28 @@ jobs:
             '.version == $version and .digest == $digest and .test_run_id == $run
              and .image == "ghcr.io/hyperme-sh/api-keys-service/runtime" and .acr_repository == "api-keys-service"' \
             "$work/runtime-release-manifest.json" >/dev/null
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [sign, verify]
+    environment: acr-runtime-release
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      VERSION_TAG: ${{ inputs.version }}
+      DIGEST: ${{ needs.sign.outputs.digest }}
+      MANIFEST: ${{ needs.sign.outputs.manifest }}
+    steps:
+      - name: Scope the Azure CLI and Docker configuration to this job
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/acr-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$work" "$work/azure" "$work/docker"
+          printf 'AZURE_CONFIG_DIR=%s/azure\nDOCKER_CONFIG=%s/docker\n' "$work" "$work" >> "$GITHUB_ENV"
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -116,6 +134,7 @@ jobs:
       - name: Copy the version and verify both registry manifests
         env:
           ACR_NAME: ${{ vars.ACR_NAME }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
@@ -132,7 +151,7 @@ jobs:
           az acr login --name "$registry" --expose-token --query accessToken -o tsv |
             docker login "$server" --username 00000000-0000-0000-0000-000000000000 --password-stdin
           manifest_digest() {
-            docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'
+            docker buildx imagetools inspect "$1" --format '{{printf "%s" .Manifest.Digest}}'
           }
           ensure_version() {
             local ref=$1 observed error

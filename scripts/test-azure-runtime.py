@@ -13,7 +13,8 @@ WORKFLOW = (ROOT / '.github/workflows/publish-azure-runtime.yml').read_text()
 class AzureRuntimeContract(unittest.TestCase):
     def test_publication_and_signature_have_separate_permissions(self):
         trigger, jobs = WORKFLOW.split('\njobs:\n')
-        sign, publish = jobs.split('\n  publish:\n')
+        admission, publish = jobs.split('\n  publish:\n')
+        sign, verify = admission.split('\n  verify:\n')
         self.assertIn('  workflow_dispatch:', trigger)
         self.assertNotIn('pull_request', trigger)
         self.assertIn("github.ref == 'refs/heads/main'", sign)
@@ -22,7 +23,11 @@ class AzureRuntimeContract(unittest.TestCase):
         self.assertNotIn('packages: write', sign)
         self.assertIn('attestations: write', sign)
         self.assertIn('environment: acr-runtime-release', publish)
-        self.assertIn('gh attestation verify', publish)
+        self.assertIn('gh attestation verify', verify)
+        self.assertIn('attestations: read', verify)
+        self.assertNotIn('packages: write', verify)
+        self.assertNotIn('GH_TOKEN:', publish.split('    steps:', 1)[0])
+        self.assertIn('needs: [sign, verify]', publish)
         self.assertIn('needs.sign.outputs.manifest', publish)
 
     def test_version_copy_distinguishes_missing_drift_and_provider_failure(self):
@@ -36,6 +41,7 @@ class AzureRuntimeContract(unittest.TestCase):
 docker() {
   case "$1 $2 $3" in
     'buildx imagetools inspect')
+      [[ "$6" == '{{printf "%s" .Manifest.Digest}}' ]] || return 8
       case "$STATUS" in
         exact) printf '%s\n' "$DIGEST";;
         drift) printf 'sha256:%064d\n' 2;;

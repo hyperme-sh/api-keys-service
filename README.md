@@ -275,7 +275,7 @@ gh attestation verify runtime-release-manifest.json --repo hyperme-sh/api-keys-s
 
 Confirm that the manifest's `test_run_id` names a successful `package.yml`
 run for `source_sha`. For an authorized promotion, use
-`docker buildx imagetools inspect IMAGE:prod --format '{{.Manifest.Digest}}'`
+`docker buildx imagetools inspect IMAGE:prod --format '{{printf "%s" .Manifest.Digest}}'`
 or the selected minor tag and repeat for `latest` in both registries. Each
 result must equal the signed manifest's `digest` for the promoted version.
 Deploy and pull using the selected tag.
