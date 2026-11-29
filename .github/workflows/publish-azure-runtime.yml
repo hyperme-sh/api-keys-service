@@ -42,6 +42,7 @@ jobs:
           set -euo pipefail
           [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$TEST_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION_TAG" --jq .ref)" == "refs/tags/$VERSION_TAG" ]]
           revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION_TAG" --jq .sha)
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN")
