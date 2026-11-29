@@ -36,6 +36,15 @@ class AzureRuntimeContract(unittest.TestCase):
         self.assertIn('needs: [sign, verify]', publish)
         self.assertIn('needs.sign.outputs.manifest', publish)
 
+    def test_azure_credentials_are_confined_to_disposable_public_repository_workers(self):
+        for workflow in (WORKFLOW, PUBLISH):
+            self.assertNotIn('self-hosted', workflow)
+            self.assertNotIn('debrunner', workflow)
+        self.assertEqual(WORKFLOW.count('github.event.repository.private == false'), 3)
+        self.assertEqual(WORKFLOW.count('runs-on: ubuntu-24.04'), 2)
+        self.assertIn('github.event.repository.private == false', PUBLISH)
+        self.assertIn('runs-on: ubuntu-24.04', PUBLISH)
+
     def test_version_copy_distinguishes_missing_drift_and_provider_failure(self):
         definitions = PUBLISH.split('          manifest_digest() {\n', 1)[1]
         definitions = definitions.split('          [[ "$(manifest_digest "$source")"', 1)[0]

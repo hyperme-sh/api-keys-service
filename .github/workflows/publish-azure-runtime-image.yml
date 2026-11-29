@@ -18,11 +18,12 @@ permissions: {}
 jobs:
   publish:
     if: >-
+      github.event.repository.private == false &&
       github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' &&
       github.workflow_ref == format('{0}/.github/workflows/publish-azure-runtime.yml@refs/heads/main', github.repository)
     environment: acr-runtime-release
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
