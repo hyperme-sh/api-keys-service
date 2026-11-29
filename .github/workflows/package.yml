@@ -108,6 +108,43 @@ jobs:
             test "$(docker buildx imagetools inspect "$repo:test" --format '{{.Manifest.Digest}}')" = "$digest"
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Record the exact TEST image qualified by this run
+        id: acr_test_receipt
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" == "$GITHUB_SHA" ]] || exit 0
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/acr-test-docker.XXXXXX")
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          image=ghcr.io/hyperme-sh/api-keys-service/runtime
+          digest=$(docker buildx imagetools inspect "$image:test" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          revision=$(docker buildx imagetools inspect "$image@$digest" --format '{{json .Image}}' |
+            jq -er '.config.Labels["org.opencontainers.image.revision"]')
+          if [[ "$revision" != "$GITHUB_SHA" ]]; then
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]
+            exit
+          fi
+          work="$RUNNER_TEMP/acr-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$work"
+          path="$work/acr-test-manifest.json"
+          jq -cn --arg source_sha "$revision" --arg image "$image" --arg digest "$digest" \
+            --arg test_run_id "$GITHUB_RUN_ID" '{schema:1, $source_sha, $image, $digest, $test_run_id}' > "$path"
+          printf 'path=%s\n' "$path" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.acr_test_receipt.outputs.path != ''
+        with:
+          name: acr-test-manifest-${{ github.run_attempt }}
+          path: ${{ steps.acr_test_receipt.outputs.path }}
+          if-no-files-found: error
+      - name: Remove the job-local TEST manifest
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/acr-test-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
       - name: Recover interrupted job-owned runtime fixture
         if: always()
         run: python3 scripts/qualify_runtime.py --cleanup "$RUNNER_TEMP/api-keys-runtime-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.owner"
