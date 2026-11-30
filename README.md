@@ -256,3 +256,9 @@ including files hidden by a later deletion. The temporary image tar is removed
 within the job and is not uploaded. This targeted check does not claim a general
 secret or dependency-license audit. GHCR moving TEST publication and runtime
 authorization are unchanged. No new collection or provisioning is enabled.
+
+## Container image selection
+
+Container builds and CI select images by version or channel tag. CI checks
+Dockerfiles, Compose files, and workflow image declarations for digest selectors.
+A resolved digest may be recorded as provenance.
