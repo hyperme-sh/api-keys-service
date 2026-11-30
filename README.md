@@ -257,6 +257,29 @@ within the job and is not uploaded. This targeted check does not claim a general
 secret or dependency-license audit. GHCR moving TEST publication and runtime
 authorization are unchanged. No new collection or provisioning is enabled.
 
+## Verify an Azure runtime release
+
+The main-only **Publish the qualified runtime version to Azure** workflow
+publishes the qualified image under the authorized `vX.Y.Z` in the release
+registry. Supply the successful main `package.yml` run that qualified the version.
+The publisher records the attested manifest in its successful run summary.
+
+Decode the base64 value labeled `ACR manifest base64` in that summary:
+
+```sh
+printf '%s' "$MANIFEST_BASE64" | base64 -d > runtime-release-manifest.json
+gh attestation verify runtime-release-manifest.json --repo hyperme-sh/api-keys-service \
+  --signer-workflow hyperme-sh/api-keys-service/.github/workflows/publish-azure-runtime.yml \
+  --source-ref refs/heads/main
+```
+
+Confirm that the manifest's `test_run_id` names a successful `package.yml`
+run for `source_sha`. For an authorized promotion, use
+`docker buildx imagetools inspect IMAGE:prod --format '{{printf "%s" .Manifest.Digest}}'`
+or the selected minor tag and repeat for `latest` in both registries. Each
+result must equal the signed manifest's `digest` for the promoted version.
+Deploy and pull using the selected tag.
+
 ## Container image selection
 
 Container builds and CI select images by version or channel tag. CI checks

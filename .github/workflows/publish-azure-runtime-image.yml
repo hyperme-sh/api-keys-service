@@ -1,0 +1,99 @@
+name: Mirror the qualified runtime version in the registry
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      digest:
+        required: true
+        type: string
+      manifest:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    if: >-
+      github.event.repository.private == false &&
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.workflow_ref == format('{0}/.github/workflows/publish-azure-runtime.yml@refs/heads/main', github.repository)
+    environment: acr-runtime-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      VERSION_TAG: ${{ inputs.version }}
+      DIGEST: ${{ inputs.digest }}
+      MANIFEST: ${{ inputs.manifest }}
+    steps:
+      - name: Scope the Azure CLI and Docker configuration to this job
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/acr-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$work" "$work/azure" "$work/docker"
+          printf 'AZURE_CONFIG_DIR=%s/azure\nDOCKER_CONFIG=%s/docker\n' "$work" "$work" >> "$GITHUB_ENV"
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Copy the version and verify both registry manifests
+        env:
+          ACR_NAME: ${{ vars.ACR_NAME }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          registry=${ACR_NAME:?Configure the designated release registry}
+          [[ "$registry" =~ ^[a-z0-9]{5,50}$ ]]
+          server="$registry.azurecr.io"
+          source="ghcr.io/hyperme-sh/api-keys-service/runtime:$VERSION_TAG"
+          target="$server/api-keys-service:$VERSION_TAG"
+          az acr show --name "$registry" | jq -e --arg server "$server" '
+            .loginServer == $server and .roleAssignmentMode == "AbacRepositoryPermissions" and .adminUserEnabled == false
+          ' >/dev/null
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          az acr login --name "$registry" --expose-token --query accessToken -o tsv |
+            docker login "$server" --username 00000000-0000-0000-0000-000000000000 --password-stdin
+          manifest_digest() {
+            docker buildx imagetools inspect "$1" --format '{{printf "%s" .Manifest.Digest}}'
+          }
+          ensure_version() {
+            local ref=$1 observed error
+            if observed=$(manifest_digest "$ref" 2>"$DOCKER_CONFIG/lookup.err"); then
+              [[ "$observed" == "$DIGEST" ]] || return 1
+            else
+              error=$(cat "$DOCKER_CONFIG/lookup.err")
+              if [[ "$error" == "ERROR: $ref: not found" || "$error" == "$ref: not found" ||
+                    "$error" == "no such manifest: $ref" || "$error" == "manifest unknown" ]]; then
+                docker buildx imagetools create --prefer-index=false --tag "$ref" "ghcr.io/hyperme-sh/api-keys-service/runtime@$DIGEST"
+              else
+                printf '%s\n' "$error" >&2
+                return 1
+              fi
+            fi
+          }
+          ensure_version "$source"
+          [[ "$(manifest_digest "$source")" == "$DIGEST" ]]
+          ensure_version "$target"
+          [[ "$(manifest_digest "$target")" == "$DIGEST" ]]
+          [[ "$(manifest_digest "$source")" == "$DIGEST" ]]
+          az acr repository update --name "$registry" --image "api-keys-service:$VERSION_TAG" \
+            --write-enabled false --delete-enabled false -o none
+          az acr repository show --name "$registry" --image "api-keys-service:$VERSION_TAG" |
+            jq -e --arg digest "$DIGEST" '.digest == $digest and .changeableAttributes.writeEnabled == false
+              and .changeableAttributes.deleteEnabled == false and .changeableAttributes.readEnabled == true' >/dev/null
+          printf 'Mirrored %s to %s (%s)\n' "$source" "$target" "$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'ACR manifest base64: %s\n' "$MANIFEST" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove job-local credentials and files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/acr-publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"

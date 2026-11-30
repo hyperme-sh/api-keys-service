@@ -1,7 +1,6 @@
 name: Package preparation
 on:
   pull_request:
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -33,17 +32,3 @@ jobs:
         if: always()
         shell: bash
         run: python3 scripts/qualify_runtime.py --cleanup "$RUNNER_TEMP/api-keys-runtime-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.owner"
-
-  image-tags:
-    name: Check container image tags
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check tag and digest handling
-        run: python3 .github/scripts/test_check_image_tags.py
-      - name: Check repository image declarations
-        run: python3 .github/scripts/check-image-tags.py

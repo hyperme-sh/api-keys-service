@@ -1,0 +1,119 @@
+name: Publish the qualified runtime version to Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing authorized vX.Y.Z source tag
+        required: true
+        type: string
+      test_run:
+        description: Successful runtime qualification run for this version
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: acr-runtime-version-mirror
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      attestations: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_TAG: ${{ inputs.version }}
+      TEST_RUN: ${{ inputs.test_run }}
+    outputs:
+      digest: ${{ steps.manifest.outputs.digest }}
+      manifest: ${{ steps.manifest.outputs.manifest }}
+    steps:
+      - name: Bind the release manifest to successful TEST qualification
+        id: manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$TEST_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION_TAG" --jq .ref)" == "refs/tags/$VERSION_TAG" ]]
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION_TAG" --jq .sha)
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN")
+          attempt=$(jq -er --arg sha "$revision" --arg version "$VERSION_TAG" '
+            select(.head_sha == $sha and .head_branch == "main" and .event == "push"
+                   and .path == ".github/workflows/package.yml" and .conclusion == "success")
+            | .run_attempt | select(type == "number" and . > 0)
+          ' <<< "$run")
+          gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/release-admission.yml/runs" \
+            -f event=push -f branch="$VERSION_TAG" -f head_sha="$revision" --paginate --slurp |
+            jq -e --arg tag "$VERSION_TAG" --arg sha "$revision" '
+              [.[].workflow_runs[] | select(.head_branch == $tag and .head_sha == $sha and .event == "push")]
+              | max_by(.id) | .conclusion == "success"
+            ' >/dev/null
+          digest=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$TEST_RUN/attempts/$attempt/jobs" |
+            jq -er '[.[].jobs[] | select(.conclusion == "success" and (.name | test("^Qualified OCI sha256:[a-f0-9]{64}$")))
+              | .name | sub("^Qualified OCI "; "")] | select(length == 1) | .[0]')
+          work="$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 -- "$work"
+          path="$work/runtime-release-manifest.json"
+          jq -cn --arg repository "$GITHUB_REPOSITORY" --arg image "ghcr.io/hyperme-sh/api-keys-service/runtime" \
+            --arg source_sha "$revision" --arg version "$VERSION_TAG" --arg digest "$digest" \
+            --arg test_run_id "$TEST_RUN" --arg acr_repository "api-keys-service" \
+            '{schema:1, $repository, $image, $acr_repository, $version, $source_sha, $digest, $test_run_id}' > "$path"
+          printf 'digest=%s\npath=%s\nmanifest=%s\n' "$digest" "$path" "$(base64 -w0 "$path")" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: ${{ steps.manifest.outputs.path }}
+      - name: Remove job-local files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/acr-release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+
+  verify:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_TAG: ${{ inputs.version }}
+      TEST_RUN: ${{ inputs.test_run }}
+      DIGEST: ${{ needs.sign.outputs.digest }}
+      MANIFEST: ${{ needs.sign.outputs.manifest }}
+    steps:
+      - name: Verify the signed release manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/acr-verify.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s' "$MANIFEST" | base64 -d > "$work/runtime-release-manifest.json"
+          gh attestation verify "$work/runtime-release-manifest.json" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-azure-runtime.yml" \
+            --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+          jq -e --arg version "$VERSION_TAG" --arg digest "$DIGEST" --arg run "$TEST_RUN" \
+            '.version == $version and .digest == $digest and .test_run_id == $run
+             and .image == "ghcr.io/hyperme-sh/api-keys-service/runtime" and .acr_repository == "api-keys-service"' \
+            "$work/runtime-release-manifest.json" >/dev/null
+
+  publish:
+    if: github.event.repository.private == false && github.ref == 'refs/heads/main'
+    needs: [sign, verify]
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish-azure-runtime-image.yml
+    with:
+      version: ${{ inputs.version }}
+      digest: ${{ needs.sign.outputs.digest }}
+      manifest: ${{ needs.sign.outputs.manifest }}

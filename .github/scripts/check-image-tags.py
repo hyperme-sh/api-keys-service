@@ -17,6 +17,7 @@ INTERPOLATION = re.compile(r"\$\{\{.*?\}\}|\$\{[^}]*\}")
 YAML_KEY = r"""["']?(image|container|uses)["']?[ \t]*:[ \t]*"""
 BLOCK_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?" + YAML_KEY, re.IGNORECASE)
 YAML_ANCHOR = re.compile(r"(?<!\S)&([A-Za-z0-9_-]+)[ \t]+([^,}#]+)")
+YAML_MAP_ENTRY = re.compile(r"""^(?:[\w.-]+|"[^"]+"|'[^']+'):[ \t]""")
 YAML_ALIAS = re.compile(r"\*([A-Za-z0-9_-]+)")
 FLOW_KEY = re.compile(r"[{,][ \t]*" + YAML_KEY, re.IGNORECASE)
 
@@ -85,7 +86,7 @@ def yaml_selectors(lines):
                     content = next_line.lstrip()
                     if not content or content.startswith("#"):
                         continue
-                    if len(next_line) - len(content) > indent and not BLOCK_KEY.match(next_line):
+                    if len(next_line) - len(content) > indent and not YAML_MAP_ENTRY.match(content):
                         value = content
                     break
             if match.re is FLOW_KEY:

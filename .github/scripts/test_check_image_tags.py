@@ -52,6 +52,16 @@ class ImageSelectorTests(unittest.TestCase):
         self.assertEqual(matching_lines("yaml_selectors", "\n".join(lines)), [5, 8, 10, 11, 13, 15])
 
 
+    def test_workflow_container_mapping_may_record_digest_provenance(self):
+        workflow = (
+            "jobs:\n"
+            "  build:\n"
+            "    container:\n"
+            f"      env: {{BASE_DIGEST: '{DIGEST}'}}\n"
+            "      image: python:3.13\n"
+        )
+        self.assertEqual(matching_lines("yaml_selectors", workflow), [])
+
     def test_yaml_image_aliases_resolve_to_their_anchor(self):
         compose = (
             f"x-pinned: &runtime python@{DIGEST}\n"
