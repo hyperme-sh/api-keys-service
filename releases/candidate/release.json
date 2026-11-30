@@ -1,0 +1,16 @@
+{
+  "components": {
+    "api-keys-service": {
+      "artifact": {
+        "kind": "package",
+        "sha256": "edc409029985e51dd06bb4335639f64c154c1762085b1c70ab1d150306c507a7",
+        "uri": "urn:sha256:edc409029985e51dd06bb4335639f64c154c1762085b1c70ab1d150306c507a7"
+      },
+      "contract": "contract.json",
+      "contract_sha256": "6f64f709d5e379c1859da9de28b1acb6fc9267605baab3e43134eb4fe1a1f081",
+      "version": "0.1.1"
+    }
+  },
+  "line": "0.1",
+  "schema_version": 1
+}
