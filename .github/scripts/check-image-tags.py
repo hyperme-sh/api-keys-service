@@ -16,6 +16,8 @@ VARIABLE = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 INTERPOLATION = re.compile(r"\$\{\{.*?\}\}|\$\{[^}]*\}")
 YAML_KEY = r"""["']?(image|container|uses)["']?[ \t]*:[ \t]*"""
 BLOCK_KEY = re.compile(r"^[ \t]*(?:-[ \t]+)?" + YAML_KEY, re.IGNORECASE)
+YAML_ANCHOR = re.compile(r"(?<!\S)&([A-Za-z0-9_-]+)[ \t]+([^,}#]+)")
+YAML_ALIAS = re.compile(r"\*([A-Za-z0-9_-]+)")
 FLOW_KEY = re.compile(r"[{,][ \t]*" + YAML_KEY, re.IGNORECASE)
 
 
@@ -65,9 +67,11 @@ def docker_selectors(lines):
 
 
 def yaml_selectors(lines):
+    anchors = {}
     for index, line in enumerate(lines):
         if line.lstrip().startswith("#"):
             continue
+        anchors.update((match[1], match[2].strip()) for match in YAML_ANCHOR.finditer(line))
         block_match = BLOCK_KEY.match(line)
         matches = (block_match,) if block_match else ()
         for match in chain(matches, FLOW_KEY.finditer(line)):
@@ -87,6 +91,8 @@ def yaml_selectors(lines):
             if match.re is FLOW_KEY:
                 value = INTERPOLATION.sub(lambda part: part[0].replace(",", " "), value)
                 value = value.split(",", 1)[0]
+            if alias := YAML_ALIAS.fullmatch(value.removesuffix("}").strip()):
+                value = anchors.get(alias[1], value)
             value = value.lstrip("\"'")
             if key != "uses" or value.startswith("docker://"):
                 yield index + 1, value

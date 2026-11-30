@@ -52,5 +52,17 @@ class ImageSelectorTests(unittest.TestCase):
         self.assertEqual(matching_lines("yaml_selectors", "\n".join(lines)), [5, 8, 10, 11, 13, 15])
 
 
+    def test_yaml_image_aliases_resolve_to_their_anchor(self):
+        compose = (
+            f"x-pinned: &runtime python@{DIGEST}\n"
+            "x-tagged: &tagged python:3.13\n"
+            "services:\n"
+            "  api:\n"
+            "    image: *runtime\n"
+            "  worker: {image: *tagged}\n"
+            "  scheduler: {image: *runtime}\n"
+        )
+        self.assertEqual(matching_lines("yaml_selectors", compose), [5, 7])
+
 if __name__ == "__main__":
     unittest.main()
