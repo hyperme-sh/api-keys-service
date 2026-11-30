@@ -47,10 +47,9 @@ def test_candidate_is_bound_to_the_tested_wheel(tmp_path):
     package = wheel(tmp_path, '0.1.1')
     contract, metadata = exporter.snapshot(package)
     (tmp_path / 'pyproject.toml').write_text('[project]\nversion = "0.1.1"\n')
-    (tmp_path / 'release-policy.json').write_text('{"component":"fixture-owner","line":"0.1"}')
 
     manifest = exporter.release_candidate(tmp_path, contract, metadata)
-    component = manifest['components']['fixture-owner']
+    component = manifest['components']['api-keys-service']
     digest = hashlib.sha256(package.read_bytes()).hexdigest()
     assert component['version'] == '0.1.1'
     assert component['contract_sha256'] == hashlib.sha256(contract).hexdigest()

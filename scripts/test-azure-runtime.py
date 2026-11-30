@@ -49,9 +49,7 @@ class AzureRuntimeContract(unittest.TestCase):
         definitions = PUBLISH.split('          manifest_digest() {\n', 1)[1]
         definitions = definitions.split('          [[ "$(manifest_digest "$source")"', 1)[0]
         script = textwrap.dedent('          manifest_digest() {\n' + definitions)
-        # Some owners publish their own GHCR version before the Azure mirror.
-        # The test only exercises the target creation function.
-        script = script.partition('ensure_version "$source"')[0]
+        script = script.partition('input="$source"')[0]
         mock = r'''
 docker() {
   case "$1 $2 $3" in
@@ -63,9 +61,12 @@ docker() {
         missing) printf 'ERROR: %s: not found\n' "$4" >&2; return 1;;
         unauthorized) printf 'ERROR: authentication required\n' >&2; return 1;;
       esac ;;
-    'buildx imagetools create') printf '%s\n' "$*" > "$CALLS";;
     *) return 9;;
   esac
+}
+
+skopeo() {
+  printf '%s\n' "$*" > "$CALLS"
 }
 '''
         with tempfile.TemporaryDirectory() as temp:
@@ -78,7 +79,7 @@ docker() {
                         ['bash', '-euo', 'pipefail', '-c',
                          mock + script + '\nensure_version "fixture.azurecr.io/test:v1.2.3"'],
                         env={'STATUS': status, 'DIGEST': 'sha256:' + 'a' * 64,
-                             'DOCKER_CONFIG': temp, 'CALLS': str(calls)},
+                             'DOCKER_CONFIG': temp, 'CALLS': str(calls), 'snapshot': temp},
                         capture_output=True, text=True, check=False,
                     )
                     self.assertEqual(result.returncode == 0, success, result.stderr)

@@ -47,18 +47,17 @@ def snapshot(wheel):
 
 def release_candidate(root, contract, metadata):
     """Bind the release declaration to the tested wheel and its source version."""
-    policy = json.loads((root / 'release-policy.json').read_text())
     project = tomllib.loads((root / 'pyproject.toml').read_text())['project']
     version = metadata['version']
-    if version != project['version'] or version.rsplit('.', 1)[0] != policy['line']:
-        raise ValueError('Wheel version does not match its package version and release line')
+    if version != project['version']:
+        raise ValueError('Wheel version does not match its package version')
 
     wheel_sha256 = metadata['wheel_sha256']
     manifest = {
         'schema_version': 1,
-        'line': policy['line'],
+        'line': version.rsplit('.', 1)[0],
         'components': {
-            policy['component']: {
+            'api-keys-service': {
                 'version': version,
                 'contract': 'contract.json',
                 'contract_sha256': metadata['contract_sha256'],

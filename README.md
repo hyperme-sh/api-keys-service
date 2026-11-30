@@ -169,7 +169,7 @@ The script runs `tests/` and `integration/` from the checkout, from a freshly in
 
 ## Release and versioning
 
-The package version is **0.1.0**. The recorded release line in `release-policy.json` is **0.1**. A stable GitHub release is a `vMAJOR.MINOR.PATCH` tag published from the exact artifact `main` already tested. Channel rules, artifact retention, and the accepted-baseline variable are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
+The package version is **0.1.0**. A stable GitHub release is a `vMAJOR.MINOR.PATCH` tag published from the exact artifact `main` already tested. Channel rules and artifact retention are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
 
 ## License
 
