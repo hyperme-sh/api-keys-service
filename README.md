@@ -279,3 +279,9 @@ run for `source_sha`. For an authorized promotion, use
 or the selected minor tag and repeat for `latest` in both registries. Each
 result must equal the signed manifest's `digest` for the promoted version.
 Deploy and pull using the selected tag.
+
+## Container image selection
+
+Container builds and CI select images by version or channel tag. CI checks
+Dockerfiles, Compose files, and workflow image declarations for digest selectors.
+A resolved digest may be recorded as provenance.
