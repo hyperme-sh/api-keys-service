@@ -16,6 +16,8 @@ import time
 import uuid
 
 ROOT=Path(__file__).resolve().parents[1]
+SCHEMA_ADAPTER = ROOT / 'scripts/runtime/db_schema.py'
+schema_checkout = runpy.run_path(str(SCHEMA_ADAPTER))['checkout']
 
 
 def call(args,*,env=None,timeout=180):
@@ -94,11 +96,9 @@ def _qualify(image, ownership_file):
         for name in ('POSTGRES_PASSWORD','RUNTIME_DB_PASSWORD','FIXTURE_TENANT','FIXTURE_OTHER_TENANT'):
             bootstrap+=['--env',name]
         bootstrap+=['--mount','type=bind,src='+str(ROOT/'scripts/runtime/bootstrap.py')+',dst=/fixture.py,readonly']
-        schema_path = ROOT / 'scripts/runtime/db_schema.py'
-        schema = runpy.run_path(str(schema_path))
-        with schema["checkout"](ROOT / 'uv.lock') as source:
+        with schema_checkout(ROOT / 'uv.lock') as source:
             schema_mounts = [
-                '--mount', f'type=bind,src={schema_path},dst=/db_schema.py,readonly',
+                '--mount', f'type=bind,src={SCHEMA_ADAPTER},dst=/db_schema.py,readonly',
                 '--mount', f'type=bind,src={source},dst=/db-schema,readonly',
             ]
             call([*bootstrap, *schema_mounts, binary, '-I', '/fixture.py'], env=environment)
