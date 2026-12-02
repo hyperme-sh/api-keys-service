@@ -54,7 +54,9 @@ else
 uv pip uninstall --python "$scratch/venv/bin/python" auth-service controlplane-core controlplane-api controlplane-tenancy controlplane-identity controlplane-db controlplane-events operator-ban-store
 uv pip install --python "$scratch/venv/bin/python" --constraint "$scratch/requirements.txt" "$scratch"/dist/*.whl
 fi
-cp -R tests integration "$scratch/"
+cp -R tests integration uv.lock "$scratch/"
+mkdir -p "$scratch/scripts/runtime"
+cp scripts/runtime/db_schema.py "$scratch/scripts/runtime/"
 (cd "$scratch" && "$scratch/venv/bin/python" -I -m pytest -c /dev/null -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function "${test_paths[@]}" --junitxml="$scratch/wheel.xml")
 # Rebuild from the sdist; a checkout must not supply omitted package files.
 uv run --frozen "${run_options[@]}" python - "$scratch" <<'PY'

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
 import subprocess
 import time
@@ -92,8 +93,15 @@ def _qualify(image, ownership_file):
                    '--security-opt','no-new-privileges:true','--entrypoint','python']
         for name in ('POSTGRES_PASSWORD','RUNTIME_DB_PASSWORD','FIXTURE_TENANT','FIXTURE_OTHER_TENANT'):
             bootstrap+=['--env',name]
-        bootstrap+=['--mount','type=bind,src='+str(ROOT/'scripts/runtime/bootstrap.py')+',dst=/fixture.py,readonly',binary,'-I','/fixture.py']
-        call(bootstrap,env=environment)
+        bootstrap+=['--mount','type=bind,src='+str(ROOT/'scripts/runtime/bootstrap.py')+',dst=/fixture.py,readonly']
+        schema_path = ROOT / 'scripts/runtime/db_schema.py'
+        schema = runpy.run_path(str(schema_path))
+        with schema["checkout"](ROOT / 'uv.lock') as source:
+            schema_mounts = [
+                '--mount', f'type=bind,src={schema_path},dst=/db_schema.py,readonly',
+                '--mount', f'type=bind,src={source},dst=/db-schema,readonly',
+            ]
+            call([*bootstrap, *schema_mounts, binary, '-I', '/fixture.py'], env=environment)
         command=['docker','run','--detach','--name',app,'--label','api-keys.qualifier.owner='+prefix,'--network','container:'+pg,
                  '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp']
         for name in names:command+=['--env',name]
