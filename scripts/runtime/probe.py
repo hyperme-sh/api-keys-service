@@ -16,7 +16,7 @@ from controlplane_identity.configuration import configure_identity
 from controlplane_identity.api_keys_client import validate_api_key_remote
 
 configure_identity(settings)
-from controlplane_identity.security.tenant_session_jwt import mint_tenant_session_jwt
+from auth_service.session_store import issue
 
 TENANT=uuid.UUID(os.environ['FIXTURE_TENANT']);OTHER=uuid.UUID(os.environ['FIXTURE_OTHER_TENANT'])
 OWNER=str(uuid.uuid4());FOREIGN=str(uuid.uuid4())
@@ -40,9 +40,14 @@ class Plane(BaseHTTPRequestHandler):
         self.end_headers()
 
 
-def token(subject=OWNER,tenant=TENANT,role='renter'):
-    return mint_tenant_session_jwt(claims={'sub':subject,'email':'fixture@example.invalid'},
-                                  tenant_id=tenant,extra_roles=[role])
+def token(subject=OWNER, tenant=TENANT, role='renter'):
+    session, _ = issue(
+        "renter",
+        claims={"sub": subject, "email": "fixture@example.invalid"},
+        tenant_id=tenant,
+        extra_roles=[role],
+    )
+    return session
 
 
 def check():
