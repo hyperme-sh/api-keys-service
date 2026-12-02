@@ -96,10 +96,10 @@ def _qualify(image, ownership_file):
         for name in ('POSTGRES_PASSWORD','RUNTIME_DB_PASSWORD','FIXTURE_TENANT','FIXTURE_OTHER_TENANT'):
             bootstrap+=['--env',name]
         bootstrap+=['--mount','type=bind,src='+str(ROOT/'scripts/runtime/bootstrap.py')+',dst=/fixture.py,readonly']
-        with schema_checkout(ROOT / 'uv.lock') as source:
+        with schema_checkout(ROOT / 'uv.lock') as schema_source:
             schema_mounts = [
                 '--mount', f'type=bind,src={SCHEMA_ADAPTER},dst=/db_schema.py,readonly',
-                '--mount', f'type=bind,src={source},dst=/db-schema,readonly',
+                '--mount', f'type=bind,src={schema_source},dst=/db-schema,readonly',
             ]
             call([*bootstrap, *schema_mounts, binary, '-I', '/fixture.py'], env=environment)
         command=['docker','run','--detach','--name',app,'--label','api-keys.qualifier.owner='+prefix,'--network','container:'+pg,
