@@ -1,14 +1,15 @@
 """Bootstrap only the network-isolated, disposable owner database."""
 import os
+import runpy
 import uuid
 from sqlalchemy import create_engine,text
 from sqlalchemy.orm import Session
-from controlplane_db.migrations import upgrade
 from controlplane_db.models import Tenant,Group,Role
 
 def bootstrap():
     url='postgresql+psycopg://postgres:'+os.environ['POSTGRES_PASSWORD']+'@127.0.0.1:5432/postgres'
-    upgrade(url)
+    schema = runpy.run_path("/db_schema.py")
+    schema["run_upgrade"](url, "/db-schema")
     engine=create_engine(url)
     password=os.environ['RUNTIME_DB_PASSWORD']
     assert len(password)==32 and all(c in '0123456789abcdef' for c in password)

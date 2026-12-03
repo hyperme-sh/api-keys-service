@@ -43,6 +43,7 @@ def test_sigterm_unwinds_and_removes_owned_containers(tmp_path):
     import sys
     program=r'''
 import importlib.util,json,os,signal,sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -60,7 +61,9 @@ def call(args,**kwargs):
     if 'ps' in args:return 'owned'
     return ''
 try:
-    with patch.object(m,'call',side_effect=call), patch.object(m.subprocess,'run',return_value=SimpleNamespace(returncode=0)):
+    with (patch.object(m, 'call', side_effect=call),
+          patch.object(m.subprocess, 'run', return_value=SimpleNamespace(returncode=0)),
+          patch.object(m, 'schema_checkout', return_value=nullcontext(Path('/fixture-schema')))):
         m.qualify('local',Path(sys.argv[2]))
 finally:
     print(json.dumps(calls))
@@ -70,6 +73,10 @@ finally:
                           text=True,capture_output=True,timeout=10)
     assert result.returncode==143
     calls=json.loads(result.stdout)
+    bootstrap = next(args for args in calls if 'run' in args and args[args.index('--name')+1].endswith('-bootstrap'))
+    app = next(args for args in calls if 'run' in args and args[args.index('--name')+1].endswith('-app'))
+    assert 'type=bind,src=/fixture-schema,dst=/db-schema,readonly' in bootstrap
+    assert not any('/db-schema' in arg for arg in app)
     removed=[args[-1] for args in calls if args[:4]==['docker','rm','--force','--volumes']]
     assert len(removed)==3 and len({name.rsplit('-',1)[0] for name in removed})==1
     assert not record.exists()

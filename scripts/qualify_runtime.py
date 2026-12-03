@@ -9,12 +9,15 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
 import subprocess
 import time
 import uuid
 
 ROOT=Path(__file__).resolve().parents[1]
+SCHEMA_ADAPTER = ROOT / 'scripts/runtime/db_schema.py'
+schema_checkout = runpy.run_path(str(SCHEMA_ADAPTER))['checkout']
 
 
 def call(args,*,env=None,timeout=180):
@@ -92,8 +95,13 @@ def _qualify(image, ownership_file):
                    '--security-opt','no-new-privileges:true','--entrypoint','python']
         for name in ('POSTGRES_PASSWORD','RUNTIME_DB_PASSWORD','FIXTURE_TENANT','FIXTURE_OTHER_TENANT'):
             bootstrap+=['--env',name]
-        bootstrap+=['--mount','type=bind,src='+str(ROOT/'scripts/runtime/bootstrap.py')+',dst=/fixture.py,readonly',binary,'-I','/fixture.py']
-        call(bootstrap,env=environment)
+        bootstrap+=['--mount','type=bind,src='+str(ROOT/'scripts/runtime/bootstrap.py')+',dst=/fixture.py,readonly']
+        with schema_checkout(ROOT / 'uv.lock') as schema_source:
+            schema_mounts = [
+                '--mount', f'type=bind,src={SCHEMA_ADAPTER},dst=/db_schema.py,readonly',
+                '--mount', f'type=bind,src={schema_source},dst=/db-schema,readonly',
+            ]
+            call([*bootstrap, *schema_mounts, binary, '-I', '/fixture.py'], env=environment)
         command=['docker','run','--detach','--name',app,'--label','api-keys.qualifier.owner='+prefix,'--network','container:'+pg,
                  '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp']
         for name in names:command+=['--env',name]

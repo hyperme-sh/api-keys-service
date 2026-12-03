@@ -1,4 +1,6 @@
 """Create only an owned, disposable PostgreSQL instance; never accept a live URL."""
+from pathlib import Path
+import runpy
 import subprocess
 import time
 import uuid
@@ -6,7 +8,6 @@ import uuid
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
-from controlplane_db.migrations import upgrade
 
 
 @pytest.fixture(scope="session")
@@ -35,7 +36,10 @@ def lifecycle_database():
                     time.sleep(1)
         finally:
             probe.dispose()
-        upgrade(url)
+        root = Path(__file__).resolve().parents[1]
+        schema = runpy.run_path(str(root / "scripts/runtime/db_schema.py"))
+        with schema["checkout"](root / "uv.lock") as source:
+            schema["run_upgrade"](url, source)
         yield url.replace("postgresql+psycopg://", "postgresql+asyncpg://")
     finally:
         subprocess.run(["docker", "rm", "--force", "--volumes", name], check=True, capture_output=True)
