@@ -45,7 +45,7 @@ jobs:
         id: registry
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          REGISTRY_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXX")
@@ -54,7 +54,22 @@ jobs:
           repo="ghcr.io/${GITHUB_REPOSITORY,,}/runtime"
           target="$repo:sha-$GITHUB_SHA"
           trap 'docker image rm "$target" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          record_error=$(mktemp "$DOCKER_CONFIG/test-release.XXXXXX")
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/test-$GITHUB_SHA"     --jq 'select(.prerelease and (.draft | not)) | .id' > "$DOCKER_CONFIG/test-release-id" 2>"$record_error"; then
+            test -s "$DOCKER_CONFIG/test-release-id"
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/test-$GITHUB_SHA" --jq .object.sha)" == "$GITHUB_SHA" ]]
+            digest=$(gh release download "test-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --output - |
+              jq -er --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" --arg image "$repo" '
+                select(.schema == 1 and .channel == "test" and .repository == $repo and .revision == $sha and .image == $image)
+                | .digest | select(test("^sha256:[0-9a-f]{64}$"))')
+            [[ "$(docker buildx imagetools inspect "$repo:sha-$GITHUB_SHA" --format '{{printf "%s" .Manifest.Digest}}')" == "$digest" ]]
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif ! grep -Fq '(HTTP 404)' "$record_error"; then
+            echo "Could not check for an existing TEST release."
+            exit 1
+          fi
           docker tag "$source" "$target"
           docker push "$target"
           digest=$(docker buildx imagetools inspect "$target" --format '{{printf "%s" .Manifest.Digest}}')
@@ -62,7 +77,7 @@ jobs:
           docker pull "$repo@$digest"
           test "$(docker image inspect "$source" --format '{{.Id}}')" = "$(docker image inspect "$repo@$digest" --format '{{.Id}}')"
           # An older rerun can qualify its binary without rolling TEST back.
-          main_sha=$(GH_TOKEN="$REGISTRY_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
             docker buildx imagetools create --prefer-index=false --tag "$repo:test" "$repo@$digest"
             test "$(docker buildx imagetools inspect "$repo:test" --format '{{printf "%s" .Manifest.Digest}}')" = "$digest"
@@ -89,64 +104,12 @@ jobs:
         run: '[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]'
 
   test-release:
-    name: Record the qualified TEST image
     needs: package
-    if: github.repository == 'hyperme-sh/api-keys-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    concurrency:
-      group: test-release-${{ github.sha }}
-      cancel-in-progress: false
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private && needs.package.outputs.digest != ''
     permissions:
       contents: write
       attestations: write
       id-token: write
-    env:
-      IMAGE_DIGEST: ${{ needs.package.outputs.digest }}
-    steps:
-      - name: Prepare the TEST release manifest
-        id: manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
-            echo "This build was superseded before recording TEST."
-            exit 0
-          fi
-          tag="test-$GITHUB_SHA"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease > "$RUNNER_TEMP/existing-release.json" 2>/dev/null; then
-            jq -e '.isPrerelease and (.isDraft | not)' "$RUNNER_TEMP/existing-release.json" >/dev/null
-            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --output - |
-              jq -e --arg source "$GITHUB_SHA" --arg digest "$IMAGE_DIGEST" \
-                '.channel == "test" and .revision == $source and .digest == $digest' >/dev/null
-            exit 0
-          fi
-          jq -n --arg repo "$GITHUB_REPOSITORY" --arg tag "$tag" --arg revision "$GITHUB_SHA" \
-            --arg image "ghcr.io/${GITHUB_REPOSITORY,,}/runtime" --arg digest "$IMAGE_DIGEST" --arg run "$GITHUB_RUN_ID" \
-            '{schema: 1, repository: $repo, channel: "test", tag: $tag, revision: $revision,
-              image: $image, digest: $digest, test_run_id: $run}' > "$RUNNER_TEMP/release-manifest.json"
-          echo "publish=true" >> "$GITHUB_OUTPUT"
-      - name: Attest the TEST release manifest
-        if: steps.manifest.outputs.publish == 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ runner.temp }}/release-manifest.json
-      - name: Publish the exact TEST prerelease
-        if: steps.manifest.outputs.publish == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
-            echo "This build was superseded before TEST release publication."
-            exit 0
-          fi
-          tag="test-$GITHUB_SHA"
-          gh release create "$tag" "$RUNNER_TEMP/release-manifest.json" --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --latest=false --title "$tag" \
-            --notes "Qualified GHCR TEST image. See release-manifest.json for the exact build."
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
+    uses: ./.github/workflows/release.yml
+    with:
+      digest: ${{ needs.package.outputs.digest }}
