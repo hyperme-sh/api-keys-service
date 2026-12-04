@@ -13,6 +13,7 @@ def main() -> None:
         "api_keys_service.app:app",
         host=host,
         port=port,
+        workers=1,  # Each worker would have its own database pool.
         factory=False,
     )
 
