@@ -114,13 +114,21 @@ async def refuse_old_password():
         )
     except asyncpg.InvalidPasswordError:
         return
+    except asyncpg.ProtocolViolationError as error:
+        # PgBouncer reports rejected SCRAM credentials with SQLSTATE 08P01.
+        if error.message != "SASL authentication failed":
+            raise
+        return
     await connection.close()
     raise AssertionError("Retired fixture password still authenticates")
 
 
 def verify_passfile_rotation():
+    global stage
+    stage = "pgbouncer-replace-passfile"
     replace = runpy.run_path("/passfile_entrypoint.py")["replace_passfile"]
     replace(os.environ["ROTATED_POOL_PASSWORD"])
+    stage = "pgbouncer-drop-retired-connections"
     with pool_admin() as broker:
         assert len(app_clients(broker)) == 2
         broker.execute("RELOAD")
@@ -128,7 +136,9 @@ def verify_passfile_rotation():
         # KILL requires RESUME before clients can log in again.
         broker.execute("RESUME postgres")
         assert not app_clients(broker)
+        stage = "pgbouncer-refuse-retired-password"
         asyncio.run(refuse_old_password())
+        stage = "pgbouncer-reconnect-with-rotated-passfile"
         with httpx.Client(base_url=BASE, timeout=5, trust_env=False) as client:
             assert client.get("/api/v1/health/").status_code == 200
         assert len(app_clients(broker)) == 1

@@ -149,11 +149,11 @@ def run_probe(command, script, environment):
     if result.returncode:
         # Only bounded diagnostic identifiers are safe to surface.
         try:
-            failure=json.loads(result.stderr)
+            failure=json.loads(result.stderr.splitlines()[-1])
             stage=failure.get('failure_stage','unknown')
             status=failure.get('http_status')
             kind=failure.get('exception_type','unknown')
-        except (ValueError,AttributeError):stage='unknown';status=None;kind='unknown'
+        except (ValueError,IndexError,AttributeError):stage='unknown';status=None;kind='unknown'
         if not re.fullmatch('[a-z-]{1,64}',stage):stage='unknown'
         if not isinstance(kind,str) or not re.fullmatch('[A-Za-z]{1,64}',kind):kind='unknown'
         raise RuntimeError('Isolated runtime HTTP contract refused at '+stage+' ('+kind+', HTTP '+str(status if isinstance(status,int) else 'unknown')+')')
