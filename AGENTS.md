@@ -39,16 +39,23 @@ Read README.md. Preserve tenant, subject and key-purpose authorization boundarie
 smoke-session restrictions and fail-closed revocation. Run bash scripts/check-package.sh
 with read access to pinned dependencies. Do not exercise live key/provider operations.
 
-## Package publication permission boundary
+## Package and TEST publication permission boundaries
 
 Source/package validation keeps its existing runner policy and read-only contents.
-The separate `.github/workflows/release.yml` publication job is the narrow exception:
+A separate stable package publication job remains the narrow exception:
 it may use `contents: write` and `actions: read` on disposable `ubuntu-24.04` workers
 solely through the exact-pinned shared package publisher. It must not check out or
 execute this repository's code, install its packages, or receive private dependency
 or deployment credentials. This hosted publication exception does not authorize
 moving secret-bearing validation to another runner group. Stable publication must
 retain any configured release-admission prerequisite for the exact tag/commit.
+
+The automatic `test-<sha>` prerelease is the TEST-only exception authorized by
+the owner. The main runtime workflow calls the repository's dedicated
+`.github/workflows/release.yml` with the digest it verified in GHCR. The called
+job may write GitHub contents and provenance on disposable hosted Ubuntu. It
+does not check out repository code, consume private dependencies, receive
+deployment credentials, or publish a version tag.
 
 ## GitHub approval policy
 

@@ -26,7 +26,8 @@ def prepare(directory):
         raise ValueError('Fixture runtime must not fetch Git or direct dependency references')
     target=directory/'requirements.txt';target.write_text(requirements)
     wheelhouse=directory/'wheelhouse';wheelhouse.mkdir()
-    subprocess.run(['uv','run','--isolated','--no-project','--python','3.13','--with','pip',
+    subprocess.run(['uv','python','install','3.15'],check=True)
+    subprocess.run(['uv','run','--isolated','--no-project','--python','3.15','--with','pip',
                     'python','-m','pip','wheel','--no-deps','-r',str(target),'-w',str(wheelhouse)],check=True)
     for dependency in dependencies:shutil.copyfile(dependency,wheelhouse/dependency.name)
 

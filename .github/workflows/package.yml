@@ -16,64 +16,24 @@ jobs:
       group: api-keys-main-runtime
       cancel-in-progress: false
     timeout-minutes: 15
-    environment: controlplane-libs-read
     steps:
-      - name: Mint repository-scoped dependency token
-        id: dependency-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
-        with:
-          app-id: ${{ vars.CONTROLPLANE_LIBS_APP_ID }}
-          private-key: ${{ secrets.CONTROLPLANE_LIBS_APP_PRIVATE_KEY }}
-          owner: hyperme-sh
-          permission-contents: read
-          repositories: |
-            auth-service
-            controlplane-api
-            controlplane-core
-            controlplane-db
-            controlplane-events
-            controlplane-identity
-            controlplane-tenancy
-            user-service
       - name: Prepare release output
         run: echo "RELEASE_ARTIFACT_DIR=$(mktemp -d "$RUNNER_TEMP/release-dist.XXXXXX")" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           version: '0.11.26'
           python-version: '3.13'
       - name: Validate API keys package
-        env:
-          DEPENDENCY_READ_TOKEN: ${{ steps.dependency-token.outputs.token }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$DEPENDENCY_READ_TOKEN" || { echo 'Private dependency read access is required'; exit 1; }
-          header=$(printf 'x-access-token:%s' "$DEPENDENCY_READ_TOKEN" | base64 -w0)
-          echo "::add-mask::$header"
-          export GIT_CONFIG_COUNT=8
-          export GIT_CONFIG_KEY_0=http.https://github.com/hyperme-sh/controlplane-api.git.extraheader
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $header"
-          export GIT_CONFIG_KEY_1=http.https://github.com/hyperme-sh/controlplane-tenancy.git.extraheader
-          export GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $header"
-          export GIT_CONFIG_KEY_2=http.https://github.com/hyperme-sh/controlplane-identity.git.extraheader
-          export GIT_CONFIG_VALUE_2="AUTHORIZATION: basic $header"
-          export GIT_CONFIG_KEY_3=http.https://github.com/hyperme-sh/controlplane-db.git.extraheader
-          export GIT_CONFIG_VALUE_3="AUTHORIZATION: basic $header"
-          export GIT_CONFIG_KEY_4=http.https://github.com/hyperme-sh/controlplane-events.git.extraheader
-          export GIT_CONFIG_VALUE_4="AUTHORIZATION: basic $header"
-          export GIT_CONFIG_KEY_5=http.https://github.com/hyperme-sh/user-service.git.extraheader
-          export GIT_CONFIG_VALUE_5="AUTHORIZATION: basic $header"
-          export GIT_CONFIG_KEY_6=http.https://github.com/hyperme-sh/controlplane-core.git.extraheader
-          export GIT_CONFIG_VALUE_6="AUTHORIZATION: basic $header"
-          export GIT_CONFIG_KEY_7=http.https://github.com/hyperme-sh/auth-service.git.extraheader
-          export GIT_CONFIG_VALUE_7="AUTHORIZATION: basic $header"
-          unset DEPENDENCY_READ_TOKEN
           bash scripts/check-package.sh
           uv export --frozen --no-dev --no-emit-project --no-hashes -o "$RELEASE_ARTIFACT_DIR/requirements.txt"
-          uv run --isolated --no-project --python 3.13 --with pip python -m pip wheel --no-deps \
+          uv python install 3.15
+          uv run --isolated --no-project --python 3.15 --with pip python -m pip wheel --no-deps \
             -r "$RELEASE_ARTIFACT_DIR/requirements.txt" -w "$RELEASE_ARTIFACT_DIR/wheelhouse"
       - name: Qualify registry runtime from the tested distribution
         run: |
@@ -86,15 +46,31 @@ jobs:
         id: registry
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          REGISTRY_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          export DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXX")
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXX")
+          export DOCKER_CONFIG
           source="api-keys-ci:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           repo="ghcr.io/${GITHUB_REPOSITORY,,}/runtime"
           target="$repo:sha-$GITHUB_SHA"
           trap 'docker image rm "$target" >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          record_error=$(mktemp "$DOCKER_CONFIG/test-release.XXXXXX")
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/test-$GITHUB_SHA"     --jq 'select(.prerelease and (.draft | not)) | .id' > "$DOCKER_CONFIG/test-release-id" 2>"$record_error"; then
+            test -s "$DOCKER_CONFIG/test-release-id"
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/test-$GITHUB_SHA" --jq .object.sha)" == "$GITHUB_SHA" ]]
+            digest=$(gh release download "test-$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --output - |
+              jq -er --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" --arg image "$repo" '
+                select(.schema == 1 and .channel == "test" and .repository == $repo and .revision == $sha and .image == $image)
+                | .digest | select(test("^sha256:[0-9a-f]{64}$"))')
+            [[ "$(docker buildx imagetools inspect "$repo:sha-$GITHUB_SHA" --format '{{printf "%s" .Manifest.Digest}}')" == "$digest" ]]
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif ! grep -Fq '(HTTP 404)' "$record_error"; then
+            echo "Could not check for an existing TEST release."
+            exit 1
+          fi
           docker tag "$source" "$target"
           docker push "$target"
           digest=$(docker buildx imagetools inspect "$target" --format '{{printf "%s" .Manifest.Digest}}')
@@ -102,7 +78,7 @@ jobs:
           docker pull "$repo@$digest"
           test "$(docker image inspect "$source" --format '{{.Id}}')" = "$(docker image inspect "$repo@$digest" --format '{{.Id}}')"
           # An older rerun can qualify its binary without rolling TEST back.
-          main_sha=$(GH_TOKEN="$REGISTRY_TOKEN" gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
             docker buildx imagetools create --prefer-index=false --tag "$repo:test" "$repo@$digest"
             test "$(docker buildx imagetools inspect "$repo:test" --format '{{printf "%s" .Manifest.Digest}}')" = "$digest"
@@ -127,3 +103,14 @@ jobs:
         env:
           DIGEST: ${{ needs.package.outputs.digest }}
         run: '[[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]'
+
+  test-release:
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.private && needs.package.outputs.digest != ''
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    uses: ./.github/workflows/release.yml
+    with:
+      digest: ${{ needs.package.outputs.digest }}
