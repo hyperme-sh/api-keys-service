@@ -4,7 +4,6 @@ import pytest
 
 import api_keys_service.app as service
 import api_keys_service.database as database
-from api_keys_service.database import runtime_engine
 
 
 @pytest.mark.asyncio
@@ -38,4 +37,4 @@ def test_runtime_refuses_invalid_or_unbounded_pool_config(monkeypatch, size, ove
     monkeypatch.setenv("API_KEYS_DB_MAX_OVERFLOW", overflow)
 
     with pytest.raises(ValueError, match="API Keys database pool"):
-        runtime_engine("postgresql://fixture@127.0.0.1/postgres")
+        database.runtime_engine("postgresql://fixture@127.0.0.1/postgres")
