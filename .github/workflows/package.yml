@@ -32,7 +32,8 @@ jobs:
           set -euo pipefail
           bash scripts/check-package.sh
           uv export --frozen --no-dev --no-emit-project --no-hashes -o "$RELEASE_ARTIFACT_DIR/requirements.txt"
-          uv run --isolated --no-project --python 3.13 --with pip python -m pip wheel --no-deps \
+          uv python install 3.15
+          uv run --isolated --no-project --python 3.15 --with pip python -m pip wheel --no-deps \
             -r "$RELEASE_ARTIFACT_DIR/requirements.txt" -w "$RELEASE_ARTIFACT_DIR/wheelhouse"
       - name: Qualify registry runtime from the tested distribution
         run: |
