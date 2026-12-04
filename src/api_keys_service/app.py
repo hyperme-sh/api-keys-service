@@ -12,11 +12,11 @@ from api.infrastructure.persistence.db_session import configure_session_maker
 from controlplane_api.service_cors import add_optional_service_cors
 from controlplane_api.health import router as health_router
 from controlplane_api.version import router as version_router
-from controlplane_db.session import normalize_database_url
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from api_keys_service.middleware import ApiKeysDbMiddleware
 from api_keys_service.authority import verify_runtime
+from api_keys_service.database import runtime_engine
 from api_keys_service.routes import router as api_keys_router
 from api_keys_service.squad_issuance import router as squad_issuance_router
 
@@ -25,7 +25,7 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         configure_logging()
-        engine = create_async_engine(normalize_database_url(settings.database_url))
+        engine = runtime_engine(settings.database_url)
         try:
             await verify_runtime(engine)
             maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)

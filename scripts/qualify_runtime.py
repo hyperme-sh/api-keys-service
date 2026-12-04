@@ -1,8 +1,8 @@
-"""Own an isolated PostgreSQL/runtime fixture with no host ports or live inputs.
+"""Own an isolated PostgreSQL/PgBouncer fixture with no host ports or live inputs.
 
 Both containers share the PostgreSQL container's network-none namespace. Only
 loopback is available. Generated credentials stay in process environments;
-cleanup removes only the two random fixture names and their anonymous volumes.
+cleanup removes only job-owned containers, volumes and the fixture image.
 """
 import argparse
 import json
@@ -20,8 +20,8 @@ SCHEMA_ADAPTER = ROOT / 'scripts/runtime/db_schema.py'
 schema_checkout = runpy.run_path(str(SCHEMA_ADAPTER))['checkout']
 
 
-def call(args,*,env=None,timeout=180):
-    result=subprocess.run(args,env=env,capture_output=True,text=True,timeout=timeout)
+def call(args,*,env=None,timeout=180,input=None):
+    result=subprocess.run(args,env=env,capture_output=True,text=True,timeout=timeout,input=input)
     if result.returncode:
         # Fixture diagnostics contain only exception types and code locations.
         lines=result.stderr.splitlines()
@@ -47,6 +47,12 @@ def cleanup(prefix):
                      '--filter','label=api-keys.qualifier.owner='+prefix]):
                 call(['docker','rm','--force','--volumes',name])
         except Exception as error:errors.append(error)
+    fixture_image = prefix + ':postgres'
+    try:
+        if call(['docker','images','-q','--filter','reference='+fixture_image,
+                 '--filter','label=api-keys.qualifier.owner='+prefix]):
+            call(['docker','image','rm',fixture_image])
+    except Exception as error:errors.append(error)
     if errors:raise RuntimeError('Owned fixture cleanup incomplete') from None
 
 
@@ -70,6 +76,7 @@ def _qualify(image, ownership_file):
     binary=metadata['Id'];prefix='api-keys-runtime-'+uuid.uuid4().hex
     pg,app,bootstrap_name=prefix+'-postgres',prefix+'-app',prefix+'-bootstrap'
     environment=dict(os.environ,POSTGRES_PASSWORD=uuid.uuid4().hex,RUNTIME_DB_PASSWORD=uuid.uuid4().hex,
+        POOL_PASSWORD=uuid.uuid4().hex,ROTATED_POOL_PASSWORD=uuid.uuid4().hex,POOL_ADMIN_PASSWORD=uuid.uuid4().hex,
         FIXTURE_TENANT=str(uuid.uuid4()),FIXTURE_OTHER_TENANT=str(uuid.uuid4()),
         API_KEYS_INTERNAL_TOKEN=uuid.uuid4().hex,HYPERMESH_INTERNAL_TOKEN=uuid.uuid4().hex,
         API_KEY_EXCHANGE_JWT_SECRET=uuid.uuid4().hex+uuid.uuid4().hex,
@@ -84,7 +91,10 @@ def _qualify(image, ownership_file):
         with open(ownership_file, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as record:
             record.write(prefix)
     try:
-        call(['docker','run','--detach','--name',pg,'--label','api-keys.qualifier.owner='+prefix,'--network','none','--env','POSTGRES_PASSWORD','postgres:16-alpine'],env=environment)
+        fixture_image = prefix + ':postgres'
+        call(['docker','build','--tag',fixture_image,'--label','api-keys.qualifier.owner='+prefix,'-'],
+             input='FROM postgres:16-alpine\nRUN apk add --no-cache pgbouncer openssl\n')
+        call(['docker','run','--detach','--name',pg,'--label','api-keys.qualifier.owner='+prefix,'--network','none','--env','POSTGRES_PASSWORD',fixture_image],env=environment)
         deadline=time.monotonic()+60
         while True:
             result=subprocess.run(['docker','exec',pg,'pg_isready','-h','127.0.0.1','-U','postgres'],capture_output=True,timeout=10)
@@ -102,25 +112,29 @@ def _qualify(image, ownership_file):
                 '--mount', f'type=bind,src={schema_source},dst=/db-schema,readonly',
             ]
             call([*bootstrap, *schema_mounts, binary, '-I', '/fixture.py'], env=environment)
+        broker = (ROOT/'scripts/runtime/pgbouncer.sh').read_text()
+        broker_exec = ['docker','exec','-i','--user','postgres']
+        for name in ('RUNTIME_DB_PASSWORD','POOL_PASSWORD','POOL_ADMIN_PASSWORD','ROTATED_POOL_PASSWORD'):
+            broker_exec+=['--env',name]
+        call([*broker_exec,pg,'sh','-s'],env=environment,input=broker)
+        cert=call([*broker_exec,pg,'sh','-s','--','cert'],input=broker,env=environment)
         command=['docker','run','--detach','--name',app,'--label','api-keys.qualifier.owner='+prefix,'--network','container:'+pg,
                  '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp']
-        for name in names:command+=['--env',name]
-        call([*command,binary],env=environment)
+        for name in names:
+            if name!='DATABASE_URL':command+=['--env',name]
+        command+=['--env','POOL_PASSWORD','--env','POOL_CERT','--entrypoint','python',
+                  '--tmpfs','/run/api-keys-fixture:rw,nosuid,nodev,noexec,mode=0700,uid=65532,gid=65532',
+                  '--mount','type=bind,src='+str(ROOT/'scripts/runtime/passfile_entrypoint.py')+',dst=/passfile_entrypoint.py,readonly']
+        app_environment=dict(environment,POOL_CERT=cert)
+        call([*command,binary,'-I','/passfile_entrypoint.py'],env=app_environment)
         probe=['docker','exec']
-        for name in names:probe+=['--env',name]
+        for name in (*names,'POOL_PASSWORD','POOL_ADMIN_PASSWORD','POSTGRES_PASSWORD','ROTATED_POOL_PASSWORD'):
+            probe+=['--env',name]
+        probe_script=(ROOT/'scripts/runtime/probe.py').read_text()
         # The fixture code is read on stdin rather than added to the product image.
-        result=subprocess.run([*probe,'-i',app,'python','-I','-'],input=(ROOT/'scripts/runtime/probe.py').read_text(),
-                              env=environment,capture_output=True,text=True,timeout=120)
-        if result.returncode:
-            # Only the probe's bounded stage identifier is safe to surface.
-            try:
-                failure=json.loads(result.stderr)
-                stage=failure.get('failure_stage','unknown')
-                status=failure.get('http_status')
-            except (ValueError,AttributeError):stage='unknown';status=None
-            if not re.fullmatch('[a-z-]{1,64}',stage):stage='unknown'
-            raise RuntimeError('Isolated runtime HTTP contract refused at '+stage+' (HTTP '+str(status if isinstance(status,int) else 'unknown')+')')
-        observed=json.loads(result.stdout)
+        observed=run_probe([*probe,'-i',app,'python','-I','-'],probe_script,environment)
+        call([*broker_exec,pg,'sh','-s','--','rotate'],env=environment,input=broker)
+        observed.update(run_probe([*probe,'-i',app,'python','-I','-','rotate'],probe_script,environment))
     finally:
         cleanup(prefix)
         if ownership_file is not None:Path(ownership_file).unlink(missing_ok=True)
@@ -128,6 +142,22 @@ def _qualify(image, ownership_file):
         raise RuntimeError('Owned fixture cleanup incomplete')
     return {'image_id':binary,'source_sha':source['org.opencontainers.image.revision'],
             **observed,'fixture_cleanup_verified':True}
+
+
+def run_probe(command, script, environment):
+    result=subprocess.run(command,input=script,env=environment,capture_output=True,text=True,timeout=120)
+    if result.returncode:
+        # Only bounded diagnostic identifiers are safe to surface.
+        try:
+            failure=json.loads(result.stderr.splitlines()[-1])
+            stage=failure.get('failure_stage','unknown')
+            status=failure.get('http_status')
+            kind=failure.get('exception_type','unknown')
+        except (ValueError,IndexError,AttributeError):stage='unknown';status=None;kind='unknown'
+        if not re.fullmatch('[a-z-]{1,64}',stage):stage='unknown'
+        if not isinstance(kind,str) or not re.fullmatch('[A-Za-z]{1,64}',kind):kind='unknown'
+        raise RuntimeError('Isolated runtime HTTP contract refused at '+stage+' ('+kind+', HTTP '+str(status if isinstance(status,int) else 'unknown')+')')
+    return json.loads(result.stdout)
 
 
 if __name__=='__main__':
