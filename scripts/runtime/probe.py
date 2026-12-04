@@ -6,7 +6,6 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import json
 import os
 import runpy
-import ssl
 import sys
 import threading
 import time
@@ -27,7 +26,7 @@ from auth_service.session_store import issue
 TENANT=uuid.UUID(os.environ['FIXTURE_TENANT']);OTHER=uuid.UUID(os.environ['FIXTURE_OTHER_TENANT'])
 OWNER=str(uuid.uuid4());FOREIGN=str(uuid.uuid4())
 BASE='http://127.0.0.1:8000'
-CERT='/tmp/api-keys-pool.pem'
+CERT='/run/api-keys-fixture/pool.pem'
 state={'revoke_status':204,'calls':[]};stage='runtime-role'
 
 
@@ -73,7 +72,7 @@ def verify_client_limit(headers):
     """Make requests queue on a stuck transaction and count physical clients at PgBouncer."""
     with pool_admin() as broker, psycopg.connect(
         host="127.0.0.1", port=5432, dbname="postgres", user="postgres",
-        password=os.environ["POSTGRES_PASSWORD"], sslmode="disable", connect_timeout=5,
+        password=os.environ["POSTGRES_PASSWORD"], sslmode="verify-full", sslrootcert=CERT, connect_timeout=5,
     ) as blocker, ThreadPoolExecutor(max_workers=4) as workers:
         blocker.execute("LOCK TABLE api_keys IN ACCESS EXCLUSIVE MODE")
         start = threading.Barrier(4, timeout=5)
@@ -107,10 +106,11 @@ def verify_client_limit(headers):
 
 
 async def refuse_old_password():
+    os.environ["PGSSLROOTCERT"] = CERT
     try:
         connection = await asyncpg.connect(
             host="127.0.0.1", port=6432, database="postgres", user="api_keys_fixture_runtime",
-            password=os.environ["POOL_PASSWORD"], ssl=ssl.create_default_context(cafile=CERT), timeout=5,
+            password=os.environ["POOL_PASSWORD"], ssl="verify-full", timeout=5,
         )
     except asyncpg.InvalidPasswordError:
         return
@@ -138,7 +138,8 @@ def verify_passfile_rotation():
 def check():
     global stage
     assert os.geteuid()!=0
-    engine=create_engine(os.environ['DATABASE_URL'].replace('postgresql+asyncpg://','postgresql+psycopg://'))
+    engine=create_engine(os.environ['DATABASE_URL'].replace('postgresql+asyncpg://','postgresql+psycopg://'),
+                         connect_args={"sslmode": "verify-full", "sslrootcert": CERT})
     with engine.connect() as connection:
         flags=connection.execute(text('SELECT rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user')).one()
         assert not any(flags)

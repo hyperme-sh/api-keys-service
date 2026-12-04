@@ -117,14 +117,15 @@ def _qualify(image, ownership_file):
         for name in ('RUNTIME_DB_PASSWORD','POOL_PASSWORD','POOL_ADMIN_PASSWORD','ROTATED_POOL_PASSWORD'):
             broker_exec+=['--env',name]
         call([*broker_exec,pg,'sh','-s'],env=environment,input=broker)
-        cert=call(['docker','exec','--user','postgres',pg,'cat','/tmp/api-keys-pgbouncer/cert.pem'])
+        cert=call([*broker_exec,pg,'sh','-s','--','cert'],input=broker,env=environment)
         command=['docker','run','--detach','--name',app,'--label','api-keys.qualifier.owner='+prefix,'--network','container:'+pg,
                  '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp']
-        for name in names:command+=['--env',name]
+        for name in names:
+            if name!='DATABASE_URL':command+=['--env',name]
         command+=['--env','POOL_PASSWORD','--env','POOL_CERT','--entrypoint','python',
+                  '--tmpfs','/run/api-keys-fixture:rw,nosuid,nodev,noexec,mode=0700,uid=65532,gid=65532',
                   '--mount','type=bind,src='+str(ROOT/'scripts/runtime/passfile_entrypoint.py')+',dst=/passfile_entrypoint.py,readonly']
-        app_environment=dict(environment,POOL_CERT=cert,
-            DATABASE_URL='postgresql+asyncpg://api_keys_fixture_runtime@127.0.0.1:6432/postgres')
+        app_environment=dict(environment,POOL_CERT=cert)
         call([*command,binary,'-I','/passfile_entrypoint.py'],env=app_environment)
         probe=['docker','exec']
         for name in (*names,'POOL_PASSWORD','POOL_ADMIN_PASSWORD','POSTGRES_PASSWORD','ROTATED_POOL_PASSWORD'):
