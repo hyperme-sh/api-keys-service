@@ -105,9 +105,13 @@ jobs:
           [[ "$(manifest_digest "$source")" == "$DIGEST" ]]
           az acr repository update --name "$registry" --image "api-keys-service:$VERSION_TAG" \
             --write-enabled false --delete-enabled false -o none
-          az acr repository show --name "$registry" --image "api-keys-service:$VERSION_TAG" |
-            jq -e --arg digest "$DIGEST" '.digest == $digest and .changeableAttributes.writeEnabled == false
-              and .changeableAttributes.deleteEnabled == false and .changeableAttributes.readEnabled == true' >/dev/null
+          az acr repository update --name "$registry" --image "api-keys-service@$DIGEST" \
+            --write-enabled false --delete-enabled false -o none
+          for reference in "api-keys-service:$VERSION_TAG" "api-keys-service@$DIGEST"; do
+            az acr repository show --name "$registry" --image "$reference" |
+              jq -e --arg digest "$DIGEST" '.digest == $digest and .changeableAttributes.writeEnabled == false
+                and .changeableAttributes.deleteEnabled == false and .changeableAttributes.readEnabled == true' >/dev/null
+          done
           printf 'Mirrored %s to %s (%s)\n' "$source" "$target" "$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
           printf 'ACR manifest base64: %s\n' "$MANIFEST" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Remove job-local credentials and files
