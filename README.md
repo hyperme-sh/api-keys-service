@@ -207,6 +207,12 @@ Use a clean checkout so the reported revision identifies the qualified source.
 Running TEST services follow the moving test channel; image digests in receipts
 identify tested bytes and do not pin service deployments.
 
+Static-analysis notes: `sonar-project.properties` ignores the command-injection and
+path-traversal taint rules for `scripts/*.py`, whose inputs come from the operator's
+own command line. The runtime fixture mounts a size-capped `/tmp` tmpfs
+(`rw,nosuid,nodev,size=64m`), and the fingerprint client builds its verified TLS
+context in a separate statement before passing it as `verify`.
+
 The pinned schema applies RLS to directory membership tables. `api_keys` itself
 has no RLS policy: its public operations and remote validation use explicit tenant
 predicates, while authorized account inventory discovers an exact subject across

@@ -101,7 +101,7 @@ def _qualify(image, ownership_file):
             if result.returncode==0:break
             if time.monotonic()>deadline:raise RuntimeError('Owned PostgreSQL TCP readiness timed out')
             time.sleep(.2)
-        bootstrap=['docker','run','--rm','--name',bootstrap_name,'--label','api-keys.qualifier.owner='+prefix,'--tmpfs','/tmp','--network','container:'+pg,'--read-only','--cap-drop','ALL',
+        bootstrap=['docker','run','--rm','--name',bootstrap_name,'--label','api-keys.qualifier.owner='+prefix,'--tmpfs','/tmp:rw,nosuid,nodev,size=64m','--network','container:'+pg,'--read-only','--cap-drop','ALL',
                    '--security-opt','no-new-privileges:true','--entrypoint','python']
         for name in ('POSTGRES_PASSWORD','RUNTIME_DB_PASSWORD','FIXTURE_TENANT','FIXTURE_OTHER_TENANT'):
             bootstrap+=['--env',name]
@@ -119,7 +119,7 @@ def _qualify(image, ownership_file):
         call([*broker_exec,pg,'sh','-s'],env=environment,input=broker)
         cert=call([*broker_exec,pg,'sh','-s','--','cert'],input=broker,env=environment)
         command=['docker','run','--detach','--name',app,'--label','api-keys.qualifier.owner='+prefix,'--network','container:'+pg,
-                 '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp']
+                 '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges:true','--tmpfs','/tmp:rw,nosuid,nodev,size=64m']
         for name in names:
             if name!='DATABASE_URL':command+=['--env',name]
         command+=['--env','POOL_PASSWORD','--env','POOL_CERT','--entrypoint','python',

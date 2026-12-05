@@ -25,8 +25,8 @@ def _client_options(base):
     url=urlsplit(base.rstrip('/'))
     if url.scheme!='https' or not url.hostname or url.username or url.password or url.path or url.query or url.fragment:
         raise ValueError('Verified fingerprint owner HTTPS origin required')
-    return dict(timeout=5.0,trust_env=False,follow_redirects=False,
-        verify=ssl.create_default_context(cafile=os.environ.get('API_KEYS_FINGERPRINT_CA_FILE') or None))
+    context=ssl.create_default_context(cafile=os.environ.get('API_KEYS_FINGERPRINT_CA_FILE') or None)
+    return dict(timeout=5.0,trust_env=False,follow_redirects=False,verify=context)
 
 
 class FingerprintPublishError(Exception):

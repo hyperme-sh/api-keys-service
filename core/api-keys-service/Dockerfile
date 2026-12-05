@@ -24,7 +24,7 @@ COPY core/tests ./core/tests
 COPY core/api-keys-service ./core/api-keys-service
 ARG CONTROLPLANE_SERVICEBUS=0
 RUN uv sync --frozen --no-dev --package api-keys-service \
- && if [ "$CONTROLPLANE_SERVICEBUS" = "1" ]; then uv pip install --python /app/.venv 'azure-servicebus>=7.12.0'; fi
+ && if [ "$CONTROLPLANE_SERVICEBUS" = "1" ]; then uv pip install --no-build --python /app/.venv 'azure-servicebus>=7.12.0'; fi
 ENV PYTHONPATH=/app/core/lib/controlplane-core/src:/app/core/lib/controlplane-db/src:/app/core/events/src:/app/core/models/src:/app/core/auth-service/src:/app/core/api-keys-service/src
 # Import the service app in the built image. A workspace package that the
 # service imports but its pyproject does not declare is never installed here,

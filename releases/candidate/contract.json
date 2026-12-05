@@ -8,7 +8,7 @@
     "api_keys_service/authority.py": "619c76dda2b511a696ecced608eb928f11454ac92e924de23b24e255b558bcc3",
     "api_keys_service/crypto.py": "7ebb8f48841519ae73dde7bca135838f8d84ee7765bb86495f0f8f6e3bb37ce4",
     "api_keys_service/database.py": "f0e7e49b82ae8630951d48e97bc9f10c6c6a0c49969adaf415fae7c66010fe86",
-    "api_keys_service/fingerprint.py": "e6c7e6d8e82a698d6d3f25c9f30c451716017f5c6196ca37e4c01f81f4e54eb7",
+    "api_keys_service/fingerprint.py": "ebda58c62732f2e18fa510b2b6b8342bf636231b91b28145cb7050129507f2e9",
     "api_keys_service/internal_auth.py": "bc847ecd07ebc799e11732dad4c856bc57e2a367696709b546b1be75f9023daf",
     "api_keys_service/main.py": "01729d0745a8bd634707127a6a1e458b076b55654a28aa9a67cd0621254571d0",
     "api_keys_service/middleware.py": "8fd0173c4cc07fc53f771ba1ebd00b859f6327bf1a8390f0f0f80b178f455d18",
