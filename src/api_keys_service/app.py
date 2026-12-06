@@ -39,7 +39,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         title="spanopticon API Keys Service",
         description="Tenant-scoped API keys for integrations.",
-        version="0.1.0",
+        version="0.1.3",
     )
 
     @app.exception_handler(UnauthorizedException)

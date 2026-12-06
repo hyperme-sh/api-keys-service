@@ -1,6 +1,6 @@
 # API keys service
 
-`api-keys-service` 0.1.0 creates, lists, renames, and revokes tenant-scoped API keys for the Hypermesh control plane. A key is a `prefix.secret` string. The service stores a bcrypt hash of the secret and a SHA-256 fingerprint of the full key, and it is the process the control-plane edge and the Hypermesh gateway call when a request presents an API key. The runtime package is `src/api_keys_service`. Build an app with `api_keys_service.app.create_app`.
+`api-keys-service` 0.1.3 creates, lists, renames, and revokes tenant-scoped API keys for the Hypermesh control plane. A key is a `prefix.secret` string. The service stores a bcrypt hash of the secret and a SHA-256 fingerprint of the full key, and it is the process the control-plane edge and the Hypermesh gateway call when a request presents an API key. The runtime package is `src/api_keys_service`. Build an app with `api_keys_service.app.create_app`.
 
 ## Why
 
@@ -171,7 +171,7 @@ The script runs `tests/` and `integration/` from the checkout, from a freshly in
 
 ## Release and versioning
 
-The package version is **0.1.0**. A stable GitHub release is a `vMAJOR.MINOR.PATCH` tag published from the exact artifact `main` already tested. Channel rules and artifact retention are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
+The package version is **0.1.3**. A stable GitHub release is a `vMAJOR.MINOR.PATCH` tag published from the exact artifact `main` already tested. Channel rules and artifact retention are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
 
 ## License
 
