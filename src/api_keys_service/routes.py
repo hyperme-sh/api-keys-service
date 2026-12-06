@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -27,7 +28,7 @@ from api_keys_service.allowlist import (
     smoke_may_mint,
     smoke_owns_key,
 )
-from api_keys_service.crypto import hash_secret, verify_secret
+from api_keys_service.crypto import hash_secret, verify_secret, verify_service_secret
 from api_keys_service.fingerprint import (
     FingerprintRevokeError,
     FingerprintPublishError,
@@ -361,13 +362,17 @@ async def internal_validate(
         return InternalValidateResponse(valid=False)
     if row.tenant_id != body.tenant_id:
         return InternalValidateResponse(valid=False)
-    if not verify_secret(secret, row.secret_hash):
+    purpose = getattr(row, "purpose", None) or "renter"
+    if purpose == "service":
+        verified = await verify_service_secret(row.tenant_id, row.id, secret, row.secret_hash)
+    else:
+        verified = await asyncio.to_thread(verify_secret, secret, row.secret_hash)
+    if not verified:
         return InternalValidateResponse(valid=False)
 
     if authority.enabled() and not await authority.key_use(session,row):
         return InternalValidateResponse(valid=False)
     if row.created_by_sub:
-        import asyncio
         from jwt import InvalidTokenError
         from controlplane_identity.account_lifecycle import require_open_account
         try:
@@ -389,5 +394,5 @@ async def internal_validate(
         key_id=row.id,
         tenant_id=row.tenant_id,
         scopes=_scopes_list(row.scopes),
-        purpose=getattr(row, "purpose", None) or "renter",
+        purpose=purpose,
     )

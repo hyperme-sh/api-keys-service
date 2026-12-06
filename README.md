@@ -4,7 +4,7 @@
 
 ## Why
 
-Renters call Hypermesh with a key instead of a person's access token. The secret is shown once, at creation, and every later check compares the presented secret with the bcrypt hash. Each key belongs to one tenant and carries a purpose (`renter`, `service`, or `ir`). Org admins, the billing group, and the renter group mint renter and service keys. Org admins and the `ir` group mint `ir` keys. Revocation and account closure hand Hypermesh and the gateway the key's fingerprint so they can stop accepting it. The plaintext secret and the bcrypt hash stay in this service.
+Renters call Hypermesh with a key instead of a person's access token. The secret is shown once, at creation, and bcrypt verifies the presented secret. Each key belongs to one tenant and carries a purpose (`renter`, `service`, or `ir`). Org admins, the billing group, and the renter group mint renter and service keys. Org admins and the `ir` group mint `ir` keys. Revocation and account closure hand Hypermesh and the gateway the key's fingerprint so they can stop accepting it. The plaintext secret and the bcrypt hash stay in this service.
 
 ## How it works
 
@@ -19,6 +19,8 @@ A deployment may set `API_KEYS_ORACLES_TENANT_ID` to its s3r.ch tenant. For that
 On create, the service draws an 8-byte hex prefix and a URL-safe secret, stores `bcrypt(secret)` and `sha256(prefix.secret)`, and returns both the secret portion and the full `prefix.secret` string. Later responses include the prefix, name, scopes, purpose, and timestamps. They omit the secret. List and rename also attach the tenant's mapped lease when Hypermesh reports one: the lease a key for that tenant reaches when the caller does not override the model. Revoked keys omit the lease.
 
 `POST /api/v1/internal/validate` and `POST /api/v1/internal/touch` authenticate with `X-Internal-Token` (`API_KEYS_INTERNAL_TOKEN`). The token must be set to a private value. During an Infra-managed rotation, `API_KEYS_INTERNAL_TOKEN_PREVIOUS` permits the previous credential on both internal endpoints. Prepare both verifiers before callers switch, then clear overlap after the declared window. A missing current credential still refuses every caller. An empty value and the published development default are rejected. Validate splits the presented key on the first `.`, checks the prefix, the tenant, the bcrypt hash, and that the key is still active. When the key records a creating subject, validate also requires that account to be open. Successful validation writes `last_used_at` after all credential and owner checks pass. Refused validation leaves usage unchanged. The gateway also calls touch about once a minute per key for its active request path.
+
+For service keys, validation can reuse a successful bcrypt check for the exact secret and stored hash in a bounded, process-local cache. The cache stores a keyed digest of the secret. Each request still loads the tenant's key row, checks revocation and current scope and owner authorization, and records authorized use. A changed stored hash requires a new bcrypt check.
 
 Account closure, when `ACCOUNT_CLOSURE_ENFORCEMENT_ENABLED=true`, serializes minting with retirement of that subject. The closure routes live under `/api/v1/api-keys/internal/` and require `X-Account-Lifecycle-Token`.
 
