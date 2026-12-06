@@ -42,11 +42,13 @@ Account closure, when `ACCOUNT_CLOSURE_ENFORCEMENT_ENABLED=true`, serializes min
 `purpose` accepts `renter`, `ir`, and `service`. The aliases `service_account`, `service-account`, and `named service account` are stored as `service`.
 
 The TEST s3r.ch statement owner can add `acl:statements:resolve-owner-chain`
-with `PUT /api/v1/api-keys/{key_id}/test-statement-owner-chain-scope`.
+with `PUT /api/v1/internal/squad-statement-owner-chain-scope/{key_id}`.
 The deployment owner selects the current key ID with
-`API_KEYS_TEST_OWNER_CHAIN_GRANT_KEY_ID`. The request requires the current
-s3r.ch TEST network-owner session and the existing service credential in the
-`credential` field. The service validates the key and the resulting scope set
+`API_KEYS_TEST_OWNER_CHAIN_GRANT_KEY_ID` and the exact CI job with
+`API_KEYS_OWNER_CHAIN_TEST_DEPLOYMENT_BINDING`. The request requires a TEST
+workload assertion for `spanopticon:squad-statement-owner-chain-grant-issuance:test`
+and the existing service credential in the `credential` field. The service
+validates the key and the resulting scope set
 with User Service before changing the row under lock. Retries return the same
 key ID and scopes. The key bytes, fingerprint and other scopes are preserved.
 

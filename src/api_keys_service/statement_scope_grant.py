@@ -29,19 +29,17 @@ class StatementScopeGrant(BaseModel):
 
 async def grant_owner_chain_scope(
     session: AsyncSession, tenant: uuid.UUID, key_id: uuid.UUID, subject: str,
-    claims: dict | None, credential: str,
+    credential: str,
 ) -> list[str]:
     if (not authority.enabled() or tenant != TEST_TENANT
             or str(key_id) != os.environ.get("API_KEYS_TEST_OWNER_CHAIN_GRANT_KEY_ID")):
         raise HTTPException(404, "TEST statement scope grant unavailable")
-    selection = authority.selected(claims, tenant, subject)
-    if (selection.subject != TEST_OWNER or selection.scope_kind != "network"
-            or selection.network_id != "s3r.ch" or selection.organization_id is not None
-            or selection != authority.configured_selection({
-                "tenant_id": tenant, "scope_kind": "network", "network_id": "s3r.ch",
-                "organization_id": None, "owner_sub": TEST_OWNER,
-            })):
-        raise HTTPException(403, "TEST statement owner scope required")
+    if subject != TEST_OWNER:
+        raise HTTPException(403, "TEST statement workload owner required")
+    selection = authority.configured_selection({
+        "tenant_id": tenant, "scope_kind": "network", "network_id": "s3r.ch",
+        "organization_id": None, "owner_sub": subject,
+    })
     if not re.fullmatch(r"[a-f0-9]{16}\.[A-Za-z0-9_-]{43}", credential):
         raise HTTPException(400, "TEST statement credential format refused")
 

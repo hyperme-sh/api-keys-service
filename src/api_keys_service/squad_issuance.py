@@ -21,6 +21,7 @@ from api_keys_service import authority
 from api_keys_service.account_lifecycle import require_owner_open
 from api_keys_service.crypto import hash_secret, verify_secret
 from api_keys_service.fingerprint import renter_key_fingerprint
+from api_keys_service.statement_scope_grant import StatementScopeGrant, grant_owner_chain_scope
 from controlplane_db.models import ApiKey
 
 
@@ -41,6 +42,7 @@ class SquadBinding:
     operation: str
     contacts: bool = False
     job_workflow_ref: str | None = None
+    owner_chain_grant: bool = False
 
     @property
     def scopes(self) -> tuple[str, ...]:
@@ -48,7 +50,10 @@ class SquadBinding:
 
     @property
     def audience(self) -> str:
-        purpose = "contacts" if self.contacts else "squad-statement"
+        purpose = (
+            "squad-statement-owner-chain-grant" if self.owner_chain_grant
+            else "contacts" if self.contacts else "squad-statement"
+        )
         return f"spanopticon:{purpose}-issuance:{self.environment}"
 
     @property
@@ -58,19 +63,26 @@ class SquadBinding:
         return f"s3rch-{plane}-{purpose}-key-{self.operation}"
 
 
-def configured_binding(*, contacts: bool = False) -> SquadBinding:
-    setting = "API_KEYS_CONTACTS_TEST_DEPLOYMENT_BINDING" if contacts else "API_KEYS_SQUAD_DEPLOYMENT_BINDING"
+def configured_binding(*, contacts: bool = False, owner_chain_grant: bool = False) -> SquadBinding:
+    setting = (
+        "API_KEYS_OWNER_CHAIN_TEST_DEPLOYMENT_BINDING" if owner_chain_grant
+        else "API_KEYS_CONTACTS_TEST_DEPLOYMENT_BINDING" if contacts
+        else "API_KEYS_SQUAD_DEPLOYMENT_BINDING"
+    )
     raw = os.environ.get(setting)
     if raw is None or not authority.enabled():
         raise HTTPException(404, "Squad deployment issuance unavailable")
     try:
         value = json.loads(raw)
-        binding = SquadBinding(**{**value, "tenant": uuid.UUID(value["tenant"])}, contacts=contacts)
-        if ((contacts and (binding.environment != "test" or binding.tenant != CONTACTS_TENANT))
+        binding = SquadBinding(**{**value, "tenant": uuid.UUID(value["tenant"])}, contacts=contacts,
+                               owner_chain_grant=owner_chain_grant)
+        if (((contacts or owner_chain_grant)
+             and (binding.environment != "test" or binding.tenant != CONTACTS_TENANT))
+                or (owner_chain_grant and "job_workflow_ref" not in value)
                 or binding.environment not in {"test", "production"}
                 or not WORKFLOW_REF.fullmatch(binding.workflow_ref)
                 or ("job_workflow_ref" in value
-                    and (not contacts or not WORKFLOW_REF.fullmatch(binding.job_workflow_ref)))
+                    and (not (contacts or owner_chain_grant) or not WORKFLOW_REF.fullmatch(binding.job_workflow_ref)))
                 or not all(re.fullmatch(r"[1-9][0-9]{0,19}", item)
                            for item in (binding.repository_id, binding.owner_id))
                 or str(uuid.UUID(binding.subject)) != binding.subject
@@ -226,13 +238,33 @@ async def reconcile_contacts_credential(
     )
 
 
-async def reconcile_deployment_credential(request, candidate, authorization, session, binding):
+@router.put("/internal/squad-statement-owner-chain-scope/{key_id}", include_in_schema=False)
+async def grant_test_statement_owner_chain_scope(
+    request: Request,
+    key_id: uuid.UUID,
+    body: StatementScopeGrant,
+    authorization: str | None = Header(None),
+    session: AsyncSession = Depends(get_db_session),
+):
+    binding = configured_binding(owner_chain_grant=True)
+    await require_deployment_identity(request, authorization, binding)
+    scopes = await grant_owner_chain_scope(
+        session, binding.tenant, key_id, binding.subject, body.credential.get_secret_value(),
+    )
+    return JSONResponse({"key_id": str(key_id), "scopes": scopes}, headers={"Cache-Control": "no-store"})
+
+
+async def require_deployment_identity(request, authorization, binding):
     if request.state.tenant_id != binding.tenant:
         raise HTTPException(403, "Squad deployment tenant refused")
     if (authorization is None or len(authorization) > 16384
             or not authorization.startswith("Bearer ")):
         raise HTTPException(401, "Squad issuer token required")
     await asyncio.to_thread(verify_deployment_token, authorization[7:], binding)
+
+
+async def reconcile_deployment_credential(request, candidate, authorization, session, binding):
+    await require_deployment_identity(request, authorization, binding)
     credential = candidate.credential.get_secret_value() if candidate.credential is not None else None
     if credential is not None and not re.fullmatch(r"[a-f0-9]{16}\.[A-Za-z0-9_-]{43}", credential):
         raise HTTPException(400, "Squad candidate format refused")

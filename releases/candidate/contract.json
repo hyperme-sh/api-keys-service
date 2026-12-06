@@ -12,9 +12,10 @@
     "api_keys_service/internal_auth.py": "bc847ecd07ebc799e11732dad4c856bc57e2a367696709b546b1be75f9023daf",
     "api_keys_service/main.py": "01729d0745a8bd634707127a6a1e458b076b55654a28aa9a67cd0621254571d0",
     "api_keys_service/middleware.py": "8fd0173c4cc07fc53f771ba1ebd00b859f6327bf1a8390f0f0f80b178f455d18",
-    "api_keys_service/routes.py": "e0c8ac4bb20b0acabadc2629d3bfb117f0e2b967f68397dbd8404bb9058a9fcb",
+    "api_keys_service/routes.py": "8e49e0267963e109a502929dc26d364ca3d3d4489c91831cb6c7cc46bcceb2aa",
     "api_keys_service/schemas.py": "f8528c7547aeb5fbeedd272b8b6c9e3a660c8efa68b195f69ba8f4b4e1ea2908",
-    "api_keys_service/squad_issuance.py": "944fc8a997370144ddc037802594d2fde7e96a75e206e1264abe73b09d22d0de"
+    "api_keys_service/squad_issuance.py": "39879057273c2a7b8f46e40246dfc67a60380fc638be9798234210ecfdda58b5",
+    "api_keys_service/statement_scope_grant.py": "e4b53080bb24c812cac659b5519dd71dfbb89ed1ecca5c5ba19603bd3723abd9"
   },
   "schema_version": 1
 }

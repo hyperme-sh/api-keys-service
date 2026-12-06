@@ -5,7 +5,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,11 +18,7 @@ from controlplane_db.models import ApiKey
 
 from api_keys_service.account_lifecycle import require_owner_open
 from api_keys_service import authority
-from api_keys_service.statement_scope_grant import (
-    OWNER_CHAIN_SCOPE,
-    StatementScopeGrant,
-    grant_owner_chain_scope,
-)
+from api_keys_service.statement_scope_grant import OWNER_CHAIN_SCOPE
 
 from api_keys_service.allowlist import (
     IR_MINT_REFUSED,
@@ -318,27 +314,6 @@ async def rename_api_key(
     response = _key_response(row, None if authority.enabled() else await _mapped_lease(request, tid))
     response.organization_id = getattr(row,'_api_keys_organization_id',None)
     return response
-
-
-@router.put("/api-keys/{key_id}/test-statement-owner-chain-scope", include_in_schema=False)
-async def grant_test_statement_owner_chain_scope(
-    key_id: uuid.UUID,
-    request: Request,
-    response: Response,
-    user: CurrentUser,
-    body: StatementScopeGrant,
-    _: uuid.UUID = Depends(require_matched_tenant),
-    session: AsyncSession = Depends(get_db_session),
-    claims: dict | None = Depends(get_access_token_claims),
-):
-    tenant = request.state.tenant_id
-    if tenant is None:
-        raise HTTPException(400, "X-Tenant-ID required")
-    scopes = await grant_owner_chain_scope(
-        session, tenant, key_id, str(user.sub), claims, body.credential.get_secret_value(),
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return {"key_id": key_id, "scopes": scopes}
 
 
 @router.post("/internal/touch", status_code=status.HTTP_204_NO_CONTENT)

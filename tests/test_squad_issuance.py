@@ -148,3 +148,28 @@ def test_contacts_reusable_job_requires_both_exact_workflow_claims(monkeypatch, 
     monkeypatch.setenv("API_KEYS_SQUAD_DEPLOYMENT_BINDING", json.dumps(config))
     with pytest.raises(HTTPException, match="deployment binding invalid"):
         squad.configured_binding()
+
+
+def test_owner_chain_grant_requires_its_test_workload_audience_and_job(monkeypatch, claims):
+    monkeypatch.setattr(squad.authority, "enabled", lambda: True)
+    config = {
+        "environment": "test", "tenant": str(squad.CONTACTS_TENANT),
+        "subject": binding().subject, "repository_id": "123", "owner_id": "456", "operation": "a" * 32,
+        "workflow_ref": "FyberLabs/infra/.github/workflows/nightly-integration.yml@refs/heads/main",
+        "job_workflow_ref": "FyberLabs/infra/.github/workflows/nightly-batch.yml@refs/heads/main",
+    }
+    setting = "API_KEYS_OWNER_CHAIN_TEST_DEPLOYMENT_BINDING"
+    monkeypatch.setenv(setting, json.dumps(config))
+    grant = squad.configured_binding(owner_chain_grant=True)
+    expected = {**claims, "aud": grant.audience, "workflow_ref": config["workflow_ref"],
+                "job_workflow_ref": config["job_workflow_ref"]}
+    squad.require_deployment_claims(expected, grant)
+    for changes in ({"aud": binding().audience}, {"job_workflow_ref": config["workflow_ref"]},
+                    {"sub": "fixture-person"}, {"environment": "production"}):
+        with pytest.raises(HTTPException, match="deployment identity refused"):
+            squad.require_deployment_claims({**expected, **changes}, grant)
+
+    del config["job_workflow_ref"]
+    monkeypatch.setenv(setting, json.dumps(config))
+    with pytest.raises(HTTPException, match="deployment binding invalid"):
+        squad.configured_binding(owner_chain_grant=True)
