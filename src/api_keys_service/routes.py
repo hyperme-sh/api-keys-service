@@ -379,7 +379,7 @@ async def internal_validate(
     if authority.enabled():
         if not await authority.key_use(session,row):
             return InternalValidateResponse(valid=False)
-    elif row.purpose == "service" and is_managed_scope(row.scopes):
+    elif purpose == "service" and is_managed_scope(row.scopes):
         return InternalValidateResponse(valid=False)
     if row.created_by_sub:
         from jwt import InvalidTokenError
