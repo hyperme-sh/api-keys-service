@@ -2,7 +2,6 @@
 
 import asyncio
 from dataclasses import dataclass
-import os
 import uuid
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -45,19 +44,6 @@ router = APIRouter(include_in_schema=False)
 
 def requires_workload_issuance(tenant: uuid.UUID, scopes: list[str] | None) -> bool:
     return tenant == TENANT and SCOPES[0] in (scopes or ())
-
-
-def configured_subject() -> str:
-    subject = os.environ.get("API_KEYS_ORACLES_DEPLOYMENT_SUBJECT")
-    if subject is None or not authority.enabled():
-        raise HTTPException(404, "Oracles deployment issuance unavailable")
-    try:
-        parsed = uuid.UUID(subject)
-        if not parsed.int or str(parsed) != subject:
-            raise ValueError()
-    except ValueError:
-        raise HTTPException(503, "Oracles deployment subject invalid") from None
-    return subject
 
 
 async def reconcile(session: AsyncSession, subject: str, credential: str | None) -> dict:
@@ -115,9 +101,11 @@ async def reconcile_oracles_credential(
     request: Request,
     candidate: Candidate,
     authorization: str | None = Header(None),
+    x_api_keys_owner_subject: str | None = Header(None, min_length=1, max_length=512),
     session: AsyncSession = Depends(get_db_session),
 ):
-    subject = configured_subject()
+    if not authority.enabled():
+        raise HTTPException(404, "Oracles deployment issuance unavailable")
     if request.state.tenant_id != TENANT:
         raise HTTPException(403, "Oracles deployment tenant refused")
     if not authorization or len(authorization) > 16384 or not authorization.startswith("Bearer "):
@@ -125,8 +113,10 @@ async def reconcile_oracles_credential(
     await asyncio.to_thread(
         verify_deployment_token, authorization[7:], WORKLOAD, allowed_events=("workflow_dispatch",)
     )
+    if x_api_keys_owner_subject is None:
+        raise HTTPException(400, "Oracles deployment request requires an owner subject")
     credential = candidate.credential.get_secret_value() if candidate.credential is not None else None
     if credential is not None and not CREDENTIAL.fullmatch(credential):
         raise HTTPException(400, "Oracles deployment credential format refused")
-    result = await reconcile(session, subject, credential)
+    result = await reconcile(session, x_api_keys_owner_subject, credential)
     return JSONResponse(result, headers={"Cache-Control": "no-store"})

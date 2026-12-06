@@ -13,6 +13,7 @@ from api_keys_service import oracles_issuance as oracles, routes, squad_issuance
 
 
 SUBJECT = str(uuid.UUID(int=10))
+OTHER_SUBJECT = str(uuid.UUID(int=11))
 CREDENTIAL = "a" * 16 + "." + "b" * 43
 
 
@@ -51,7 +52,6 @@ def token_factory(monkeypatch):
 @pytest.fixture
 def endpoint(monkeypatch):
     monkeypatch.setenv("API_KEYS_SCOPED_AUTHORITY_REQUIRED", "1")
-    monkeypatch.setenv("API_KEYS_ORACLES_DEPLOYMENT_SUBJECT", SUBJECT)
     app = FastAPI()
     app.include_router(oracles.router, prefix="/api/v1")
     app.dependency_overrides[oracles.get_db_session] = lambda: None
@@ -64,24 +64,28 @@ def endpoint(monkeypatch):
     reconcile = AsyncMock(return_value={"state": "active", "key_id": str(oracles.KEY_ID)})
     monkeypatch.setattr(oracles, "reconcile", reconcile)
 
-    def call(token, *, tenant_id=oracles.TENANT, body=None):
+    def call(token, *, tenant_id=oracles.TENANT, body=None, subject=SUBJECT):
+        headers = {"X-Tenant-ID": str(tenant_id), "Authorization": token}
+        if subject is not None:
+            headers["X-API-Keys-Owner-Subject"] = subject
         with TestClient(app) as client:
             return client.put(
                 "/api/v1/internal/oracles-credential",
-                headers={"X-Tenant-ID": str(tenant_id), "Authorization": token},
+                headers=headers,
                 json={"credential": CREDENTIAL} if body is None else body,
             )
 
     return call, reconcile
 
 
-def test_production_workload_calls_exact_profile(endpoint, token_factory):
+@pytest.mark.parametrize("subject", [SUBJECT, OTHER_SUBJECT])
+def test_production_workload_passes_requested_owner_to_reconciliation(endpoint, token_factory, subject):
     call, reconcile = endpoint
-    response = call(token_factory())
+    response = call(token_factory(), subject=subject)
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert response.json() == {"state": "active", "key_id": str(oracles.KEY_ID)}
-    reconcile.assert_awaited_once_with(None, SUBJECT, CREDENTIAL)
+    reconcile.assert_awaited_once_with(None, subject, CREDENTIAL)
 
 
 @pytest.mark.parametrize("claims,status", [
@@ -112,13 +116,21 @@ def test_tenant_and_scope_cannot_be_overridden(endpoint, token_factory):
     reconcile.assert_not_awaited()
 
 
-def test_route_requires_explicit_scoped_owner_configuration(endpoint, token_factory, monkeypatch):
+def test_workload_must_supply_an_owner_for_mint_and_status(endpoint, token_factory):
     call, reconcile = endpoint
     token = token_factory()
-    monkeypatch.delenv("API_KEYS_ORACLES_DEPLOYMENT_SUBJECT")
+    assert call(token, subject=None).status_code == 400
+    assert call(token, subject=None, body={}).status_code == 400
+    assert call(token, subject="").status_code == 422
+    assert call(token, subject="a" * 513).status_code == 422
+    reconcile.assert_not_awaited()
+
+
+def test_route_requires_scoped_authority(endpoint, token_factory, monkeypatch):
+    call, reconcile = endpoint
+    token = token_factory()
+    monkeypatch.delenv("API_KEYS_SCOPED_AUTHORITY_REQUIRED")
     assert call(token).status_code == 404
-    monkeypatch.setenv("API_KEYS_ORACLES_DEPLOYMENT_SUBJECT", "unknown")
-    assert call(token).status_code == 503
     reconcile.assert_not_awaited()
 
 
@@ -177,8 +189,31 @@ async def test_user_authority_denial_prevents_issuance(inventory):
     session, _, owner = inventory
     owner.authorize.side_effect = HTTPException(403, "Current key authority refused")
     with pytest.raises(HTTPException, match="Current key authority refused"):
-        await oracles.reconcile(session, SUBJECT, CREDENTIAL)
+        await oracles.reconcile(session, OTHER_SUBJECT, CREDENTIAL)
+    owner.configured_selection.assert_called_once_with({
+        "tenant_id": oracles.TENANT,
+        "organization_id": None,
+        "network_id": "s3r.ch",
+        "scope_kind": "network",
+        "owner_sub": OTHER_SUBJECT,
+    })
+    session.execute.assert_not_awaited()
     session.add.assert_not_called()
+
+
+async def test_user_authority_is_rechecked_before_reconciling_an_existing_key(inventory):
+    session, rows, owner = inventory
+    await oracles.reconcile(session, OTHER_SUBJECT, CREDENTIAL)
+    assert rows[0].created_by_sub == OTHER_SUBJECT
+
+    owner.authorize.side_effect = HTTPException(403, "Current key authority refused")
+    session.execute.reset_mock()
+    for candidate in (None, CREDENTIAL):
+        with pytest.raises(HTTPException, match="Current key authority refused"):
+            await oracles.reconcile(session, OTHER_SUBJECT, candidate)
+    assert owner.authorize.await_count == 3
+    session.execute.assert_not_awaited()
+    session.add.assert_called_once()
 
 
 async def test_existing_id_does_not_override_ownership_and_scope(inventory):
