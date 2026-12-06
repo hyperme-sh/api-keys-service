@@ -21,6 +21,8 @@ from api_keys_service.account_lifecycle import require_owner_open
 from api_keys_service.crypto import hash_secret, verify_secret
 from api_keys_service.fingerprint import renter_key_fingerprint
 from api_keys_service.squad_issuance import WORKFLOW_REF, verify_deployment_token
+from api_keys_service.statement_scope_grant import BINDING as TEST_OWNER_CHAIN_GRANT
+from api_keys_service.statement_scope_grant import OWNER_CHAIN_SCOPE, ROSTER_SCOPES, broker_name
 from controlplane_db.models import ApiKey
 
 Operation = Literal["contacts", "squad-roster"]
@@ -107,8 +109,13 @@ OWNER_KEYS = """
        AND (
            (k.scopes::jsonb @> CAST(:scopes AS jsonb) AND k.scopes::jsonb <@ CAST(:scopes AS jsonb))
            OR (k.id = :legacy AND b.deployment_operation IS NULL
-               AND k.scopes::jsonb @> CAST(:legacy_scopes AS jsonb)
-               AND k.scopes::jsonb <@ CAST(:legacy_scopes AS jsonb))
+               AND (
+                   (k.scopes::jsonb @> CAST(:legacy_scopes AS jsonb)
+                    AND k.scopes::jsonb <@ CAST(:legacy_scopes AS jsonb))
+                   OR (k.name = :legacy_owner_chain_name
+                       AND k.scopes::jsonb @> CAST(:legacy_owner_chain_scopes AS jsonb)
+                       AND k.scopes::jsonb <@ CAST(:legacy_owner_chain_scopes AS jsonb))
+               ))
        )
 """
 
@@ -138,12 +145,20 @@ async def prepare_operation(session, binding, action):
     )
     await require_owner_open(session, binding.tenant, binding.subject)
     legacy_scopes = binding.scopes
+    legacy_owner_chain_name = None
+    legacy_owner_chain_scopes = None
     if binding.operation == "squad-roster":
-        # Recognize the exact old TEST broker only as a declared predecessor.
-        legacy_scopes += ("acl:statements:test-signup",)
+        legacy_scopes = ROSTER_SCOPES
+        if (binding.environment == TEST_OWNER_CHAIN_GRANT.environment
+                and binding.tenant == TEST_OWNER_CHAIN_GRANT.tenant
+                and binding.subject == TEST_OWNER_CHAIN_GRANT.subject):
+            # The existing TEST broker can carry the atomic floor grant.
+            legacy_owner_chain_name = broker_name("squad-roster:v4")
+            legacy_owner_chain_scopes = json.dumps((*ROSTER_SCOPES, OWNER_CHAIN_SCOPE))
     params = {"tenant": binding.tenant, "owner": binding.subject, "operation": binding.operation,
               "scopes": json.dumps(binding.scopes), "legacy": binding.legacy_key_id,
-              "legacy_scopes": json.dumps(legacy_scopes)}
+              "legacy_scopes": json.dumps(legacy_scopes), "legacy_owner_chain_name": legacy_owner_chain_name,
+              "legacy_owner_chain_scopes": legacy_owner_chain_scopes}
     await session.execute(text(
         "SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"
     ), {"scope": f"api-key-deployment:{binding.tenant}:{binding.subject}:{binding.operation}"})

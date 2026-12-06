@@ -11,6 +11,8 @@ import pytest
 from api_keys_service import authority
 from api_keys_service import deployment_credentials as deployment
 from api_keys_service.squad_issuance import require_deployment_claims
+from api_keys_service.statement_scope_grant import BINDING as TEST_OWNER_CHAIN_GRANT
+from api_keys_service.statement_scope_grant import OWNER_CHAIN_SCOPE, ROSTER_SCOPES, broker_name
 
 NOW = datetime(2026, 11, 20, tzinfo=UTC)
 ROTATION = uuid.UUID(int=3)
@@ -69,6 +71,30 @@ def isolated(monkeypatch):
 
 def report_rows(*rows):
     return SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: list(rows)))
+
+
+async def test_atomic_floor_grant_is_only_recognized_on_the_declared_test_predecessor(monkeypatch):
+    broker = replace(configured("squad-roster"), tenant=TEST_OWNER_CHAIN_GRANT.tenant,
+                     subject=TEST_OWNER_CHAIN_GRANT.subject)
+    authorize = AsyncMock()
+    monkeypatch.setattr(authority, "configured_selection", lambda binding: binding)
+    monkeypatch.setattr(authority, "authorize", authorize)
+    monkeypatch.setattr(deployment, "require_owner_open", AsyncMock())
+    for binding in (
+        broker, replace(broker, environment="production"), replace(broker, tenant=uuid.UUID(int=1)),
+        replace(broker, subject=str(uuid.UUID(int=2))), replace(broker, operation="contacts"),
+    ):
+        db = SimpleNamespace(scalar=AsyncMock(side_effect=[True, NOW]), execute=AsyncMock())
+        _, params = await deployment.prepare_operation(db, binding, "mint")
+        assert params["legacy"] == LEGACY
+        if binding == broker:
+            assert params["legacy_owner_chain_name"] == broker_name("squad-roster:v4")
+            assert tuple(json.loads(params["legacy_owner_chain_scopes"])) == (*ROSTER_SCOPES, OWNER_CHAIN_SCOPE)
+        else:
+            assert params["legacy_owner_chain_name"] is None
+            assert params["legacy_owner_chain_scopes"] is None
+        assert OWNER_CHAIN_SCOPE not in authorize.await_args.kwargs["scopes"]
+        assert "acl:statements:test-signup" not in authorize.await_args.kwargs["scopes"]
 
 
 async def test_legacy_contact_overlaps_until_explicit_adoption(isolated):
