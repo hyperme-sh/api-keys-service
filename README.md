@@ -1,6 +1,6 @@
 # API keys service
 
-`api-keys-service` 0.1.0 creates, lists, renames, and revokes tenant-scoped API keys for the Hypermesh control plane. A key is a `prefix.secret` string. The service stores a bcrypt hash of the secret and a SHA-256 fingerprint of the full key, and it is the process the control-plane edge and the Hypermesh gateway call when a request presents an API key. The runtime package is `src/api_keys_service`. Build an app with `api_keys_service.app.create_app`.
+`api-keys-service` 0.1.3 creates, lists, renames, and revokes tenant-scoped API keys for the Hypermesh control plane. A key is a `prefix.secret` string. The service stores a bcrypt hash of the secret and a SHA-256 fingerprint of the full key, and it is the process the control-plane edge and the Hypermesh gateway call when a request presents an API key. The runtime package is `src/api_keys_service`. Build an app with `api_keys_service.app.create_app`.
 
 ## Why
 
@@ -173,7 +173,7 @@ The script runs `tests/` and `integration/` from the checkout, from a freshly in
 
 ## Release and versioning
 
-The package version is **0.1.0**. A stable GitHub release is a `vMAJOR.MINOR.PATCH` tag published from the exact artifact `main` already tested. Channel rules and artifact retention are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
+The package version is **0.1.3**. A stable GitHub release is a `vMAJOR.MINOR.PATCH` tag published from the exact artifact `main` already tested. Channel rules and artifact retention are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
 
 ## License
 
@@ -240,13 +240,12 @@ the declared `oracles:attest` service scope outside an organization.
 Deployment provides `API_KEYS_USER_AUTHORITY_URL`,
 `API_KEYS_USER_AUTHORITY_CA_FILE`, `API_KEYS_AUTHORITY_TOKEN_FILE`,
 `API_KEYS_AUTHORITY_GENERATION`, `API_KEYS_AUTHORITY_MANIFEST_SHA256`,
-`HYPERMESH_CONTROL_PLANE_URL`, `API_KEYS_FINGERPRINT_CA_FILE`,
-`API_KEYS_FINGERPRINT_TOKEN_FILE`, `API_KEYS_GATEWAY_URL`, and
-`API_KEYS_GATEWAY_CA_FILE`. All capability origins require verified HTTPS. The two token files
-hold distinct purpose credentials with private file permissions. Startup checks
-User authority, Plane registry and enforced Gateway scope protocol capabilities,
-plus forced tenant RLS and permanent database privileges. These are protocol
-checks, independent of service build revisions. Missing owners fail closed.
+`HYPERMESH_CONTROL_PLANE_URL`, `API_KEYS_FINGERPRINT_CA_FILE`, and
+`API_KEYS_FINGERPRINT_TOKEN_FILE`. Both capability origins require verified
+HTTPS. The two token files hold distinct purpose credentials with private file
+permissions. Startup checks User authority and Plane registry capabilities,
+forced tenant RLS and permanent database privileges. Missing owners fail closed.
+Gateway verifies strict key scope in its own rollout after API Keys is ready.
 
 Created keys bind to the verified organization or network and subject. Listing
 and mutation cannot use a caller-supplied organization to broaden this scope.
