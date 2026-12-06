@@ -1,4 +1,5 @@
 """Canonical keys bind a signed scope and current owner facts, not role labels."""
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import json
@@ -167,26 +168,28 @@ async def test_touch_requires_verified_tenant_context(scoped,monkeypatch):
     session.execute.assert_not_awaited();session.flush.assert_not_awaited()
 
 
-@pytest.mark.parametrize('failed_owner',['user','plane','gateway'])
-async def test_writer_activation_requires_protocol_capability_not_peer_build(scoped,monkeypatch,failed_owner):
-    monkeypatch.setenv('HYPERMESH_CONTROL_PLANE_URL','https://plane.test')
-    monkeypatch.setenv('API_KEYS_GATEWAY_URL','https://gateway.test')
-    calls=[]
+@pytest.mark.parametrize("failed_owner, message", [
+    ("user", "User key authority contract unavailable"),
+    ("plane", "Plane key registry contract unavailable"),
+])
+async def test_startup_requires_owner_protocol_capabilities(scoped, monkeypatch, failed_owner, message):
+    monkeypatch.setenv("HYPERMESH_CONTROL_PLANE_URL", "https://plane.test")
+
     def handler(request):
-        calls.append(request.url.host)
-        owner=request.url.host.split('.')[0]
-        if owner==failed_owner:return httpx.Response(404)
-        if owner=='owner':
-            assert request.headers['authorization']=='Bearer '+'b'*64
-            if failed_owner=='user':return httpx.Response(404)
-            return httpx.Response(200,json={'api_key_authority_version':1,'additional_future_field':True})
-        if owner=='plane':
-            assert request.headers['x-internal-token']=='e'*64
-            return httpx.Response(200,json={'api_key_registry_version':1})
-        return httpx.Response(200,json={'api_key_scope_version':1,'require_key_scope':True})
-    install_transport(monkeypatch,handler)
-    engine=SimpleNamespace(connect=AsyncMock())
-    with pytest.raises(RuntimeError):await authority.verify_runtime(engine)
+        if request.url.host == "owner.test":
+            assert request.headers["authorization"] == "Bearer " + "b" * 64
+            if failed_owner == "user":
+                return httpx.Response(404)
+            return httpx.Response(200, json={"api_key_authority_version": 1, "additional_future_field": True})
+        assert failed_owner == "plane"
+        assert request.url.host == "plane.test"
+        assert request.headers["x-internal-token"] == "e" * 64
+        return httpx.Response(404)
+
+    install_transport(monkeypatch, handler)
+    engine = SimpleNamespace(connect=AsyncMock())
+    with pytest.raises(RuntimeError, match=message):
+        await authority.verify_runtime(engine)
     engine.connect.assert_not_called()
 
 
@@ -226,14 +229,39 @@ async def test_network_revoke_acknowledges_pre_binding_fingerprint(scoped,monkey
         assert row.revoked_at is not None and revoke.await_count==2
 
 
-async def test_gateway_capability_refuses_plaintext_before_contact(scoped,monkeypatch):
-    monkeypatch.setenv('HYPERMESH_CONTROL_PLANE_URL','https://plane.test')
-    monkeypatch.setenv('API_KEYS_GATEWAY_URL','http://gateway.test')
-    calls=[]
+@pytest.mark.parametrize("gateway_origin", [None, "https://unreachable.invalid"])
+async def test_scoped_startup_does_not_require_gateway(scoped, monkeypatch, gateway_origin):
+    monkeypatch.setenv("HYPERMESH_CONTROL_PLANE_URL", "https://plane.test")
+    if gateway_origin is None:
+        monkeypatch.delenv("API_KEYS_GATEWAY_URL", raising=False)
+    else:
+        monkeypatch.setenv("API_KEYS_GATEWAY_URL", gateway_origin)
+    calls = []
+
     def handler(request):
-        calls.append(request.url.host)
-        return httpx.Response(200,json={'api_key_authority_version':1,'api_key_registry_version':1})
-    install_transport(monkeypatch,handler)
-    with pytest.raises(RuntimeError,match='Gateway scope HTTPS'):
-        await authority.verify_runtime(SimpleNamespace(connect=AsyncMock()))
-    assert calls==['owner.test','plane.test']
+        calls.append((request.url.host, request.url.path))
+        if request.url.host == "owner.test":
+            return httpx.Response(200, json={"api_key_authority_version": 1})
+        assert request.url.host == "plane.test"
+        return httpx.Response(200, json={"api_key_registry_version": 1})
+
+    database = SimpleNamespace(
+        execute=AsyncMock(side_effect=[
+            SimpleNamespace(one=lambda: (False, False)),
+            *[SimpleNamespace(one_or_none=lambda: (True, True)) for _ in range(3)],
+        ]),
+        scalar=AsyncMock(return_value=True),
+    )
+
+    @asynccontextmanager
+    async def connect():
+        yield database
+
+    install_transport(monkeypatch, handler)
+    await authority.verify_runtime(SimpleNamespace(connect=connect))
+    assert calls == [
+        ("owner.test", "/api/v1/internal/key-authority/capabilities"),
+        ("plane.test", "/api/v1/hypermesh/internal/key-registry-capabilities"),
+    ]
+    assert database.execute.await_count == 4
+    assert database.scalar.await_count == 10
