@@ -14,7 +14,28 @@ The runtime uses one worker and shares its database pool between startup and req
 
 User routes require `Authorization: Bearer` plus `X-Tenant-ID`. The header must equal the tenant claim on the access token (`tenant_id`, or `https://spanopticon.dev/tenant_id`). Membership for that tenant and subject is loaded from the database and combined with the token's roles and groups. A smoke session, marked by the `hypermesh_smoke` claim, may mint a renter key with an empty scope list, and may list, rename, and revoke only keys that session created.
 
-A deployment may set `API_KEYS_ORACLES_TENANT_ID` to its s3r.ch tenant. For that tenant, the Auth owner's network-session exchange lets the network administrator create a service key with exactly the `oracles:attest` scope and manage keys of that kind owned by the same subject. The exchange verifies current network authority for the selected tenant. Leaving the variable unset disables this path.
+A deployment may set `API_KEYS_ORACLES_TENANT_ID` to its s3r.ch tenant to retain owner access to existing Oracles service keys. The Auth owner's network-session exchange verifies current network authority for the selected tenant. Issuance for the s3r.ch production tenant uses the workload contract below.
+
+### s3r.ch production Oracles issuance
+
+`PUT /api/v1/internal/oracles-credential` requires the s3r.ch production
+tenant in `X-Tenant-ID` and a GitHub Actions OIDC bearer token with audience
+`spanopticon:oracles-issuance:production`. API Keys accepts the direct
+`terraform-production-site-backends.yml` dispatch in FyberLabs/infra on
+`main` in the `production` environment. With scoped authority enabled,
+Infra sets `API_KEYS_ORACLES_DEPLOYMENT_SUBJECT` to the existing catalogued
+s3r.ch network owner. API Keys rechecks User authority for that subject
+and issues a single service key with exactly `oracles:attest`.
+
+An empty JSON object reads the current state. To issue the key, submit
+`{"credential":"<prefix>.<secret>"}` with a randomly generated 8-byte
+hex prefix and 32-byte URL-safe secret. The response contains only the
+state and key ID. Infra retains the candidate in the named Key Vault
+reference so a retry after an interrupted response can submit the same
+value. Infra must confirm the active key ID with the same candidate
+before exposing the reference to its consumer. A different candidate,
+revoked key, or conflicting existing key returns HTTP 409. Existing owner
+checks and revocation apply to the issued key.
 
 On create, the service draws an 8-byte hex prefix and a URL-safe secret, stores `bcrypt(secret)` and `sha256(prefix.secret)`, and returns both the secret portion and the full `prefix.secret` string. Later responses include the prefix, name, scopes, purpose, and timestamps. They omit the secret. List and rename also attach the tenant's mapped lease when Hypermesh reports one: the lease a key for that tenant reaches when the caller does not override the model. Revoked keys omit the lease.
 
