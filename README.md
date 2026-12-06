@@ -294,3 +294,27 @@ Deploy and pull using the selected tag.
 Container builds and CI select images by version or channel tag. CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
+
+### Deployment-issued s3r.ch credentials
+
+Configure `API_KEYS_DEPLOYMENT_CREDENTIAL_BINDINGS` with a binding for each
+enabled `contacts` or `squad-roster` operation. A binding supplies
+`environment`, `tenant`, `subject`, `workflow_ref`, `repository_id`, and
+`owner_id`. Include `job_workflow_ref` for a reusable workflow and
+`legacy_key_id` when replacing a previously issued key. Use the same operation
+names and scope sets across environments.
+
+Infra's deploy workload calls
+`PUT /api/v1/internal/deployment-credentials/{operation}/{rotation_id}` with a
+candidate credential from its private Key Vault workflow. Replays must match the
+candidate. Passing an empty object reads that rotation. The response returns
+only key ID, expiry, and state. Each successor lasts 168 hours, and the renewal
+window opens when 156 hours remain. Two keys may overlap. After the consumer
+adopts the successor, the same workload calls the corresponding `/adopt`
+endpoint and the service revokes the recorded predecessor.
+
+The User 0.2.1 owner migration must install the deployment rotation columns before
+the binding is enabled. The non-expiring Contacts issuer is retired with this
+cutover.
+
+The Squad roster operation excludes the separate TEST signup grant.

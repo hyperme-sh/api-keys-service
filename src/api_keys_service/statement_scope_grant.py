@@ -17,7 +17,7 @@ from api_keys_service import authority
 from api_keys_service.account_lifecycle import require_owner_open
 from api_keys_service.crypto import verify_service_key
 from api_keys_service.database import runtime_engine
-from api_keys_service.squad_issuance import CONTACTS_TENANT, SCOPES, SquadBinding, verify_deployment_token
+from api_keys_service.squad_issuance import SCOPES, SquadBinding, verify_deployment_token
 from controlplane_db.models import ApiKey
 
 
@@ -49,7 +49,7 @@ class OwnerChainGrantBinding(SquadBinding):
 # Infra declares the s3r-network-admin fixture and owns this dispatch.
 BINDING = OwnerChainGrantBinding(
     environment="test",
-    tenant=CONTACTS_TENANT,
+    tenant=uuid.UUID("afee9b29-1706-5590-bbbf-e58df8945ac0"),
     subject="5d47f239-d9ba-5784-a722-205fa9766d89",
     workflow_ref="FyberLabs/infra/.github/workflows/grant-s3rch-test-owner-chain-scope.yml@refs/heads/main",
     repository_id="1170063982",

@@ -73,16 +73,15 @@ uv pip install --no-build --no-config --python "$scratch/venv/bin/python" --no-d
 python3 scripts/verify-test-results.py "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml"
 
 # Provide the candidate declaration from the same wheel that passed package checks.
-python3 scripts/export_release_contract.py "$scratch"/dist/*.whl \
-  --output "$scratch/release-candidate" --release-candidate
+tested_wheels=("$scratch"/dist/*.whl)
+[[ ${#tested_wheels[@]} -eq 1 ]]
+python3 scripts/export_release_candidate.py < "${tested_wheels[0]}" > "$scratch/release.json"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-  for file in release.json contract.json; do
-    {
-      printf '### Release candidate %s\n\n```json\n' "$file"
-      cat "$scratch/release-candidate/$file"
-      printf '```\n\n'
-    } | tee -a "$GITHUB_STEP_SUMMARY"
-  done
+  {
+    printf '### Release candidate\n\n```json\n'
+    cat "$scratch/release.json"
+    printf '```\n\n'
+  } | tee -a "$GITHUB_STEP_SUMMARY"
 fi
 
 # Retain the exact validated bytes for the release channel; never rebuild them.
@@ -92,8 +91,8 @@ if [[ -n "${RELEASE_ARTIFACT_DIR:-}" ]]; then
 fi
 
 if [[ -n "${PREPARATION_EVIDENCE_DIR:-}" ]]; then
-  python3 scripts/export_release_contract.py "$scratch"/dist/*.whl --output "$PREPARATION_EVIDENCE_DIR"
-  cp "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml" "$PREPARATION_EVIDENCE_DIR/"
+  mkdir -p "$PREPARATION_EVIDENCE_DIR"
+  cp "$scratch/release.json" "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml" "$PREPARATION_EVIDENCE_DIR/"
 fi
 
 if [[ -n "${TEST_EVIDENCE_DIR:-}" ]]; then
