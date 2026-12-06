@@ -16,11 +16,23 @@ def test_rejects_other_runtime_before_creating_any_fixture():
         call.assert_called_once_with(['docker', 'image', 'inspect', '--', 'candidate'])
 
 
-def test_rejects_option_shaped_image_before_docker():
+@pytest.mark.parametrize('image', ['-unexpected', 'invalid reference'])
+def test_rejects_invalid_image_reference_before_docker(image):
     with patch.object(m, 'call') as call:
         with pytest.raises(ValueError, match='image reference'):
-            m.qualify('-unexpected')
+            m.qualify(image)
         call.assert_not_called()
+
+
+def test_refuses_noncanonical_inspected_image_before_fixture_creation():
+    metadata = {'Id': 'mutable-tag', 'Config': {'User': '65532:65532', 'Labels': {
+        'org.opencontainers.image.source': 'https://github.com/hyperme-sh/api-keys-service',
+        'org.opencontainers.image.revision': 'a' * 40,
+    }}}
+    with patch.object(m, 'call', return_value=json.dumps([metadata])) as call:
+        with pytest.raises(ValueError, match='exact image ID'):
+            m.qualify('candidate')
+        call.assert_called_once_with(['docker', 'image', 'inspect', '--', 'candidate'])
 
 
 def test_failed_start_cleans_only_random_owned_postgres():
@@ -60,7 +72,7 @@ calls=[]
 def call(args,**kwargs):
     calls.append(args)
     if args[:3]==['docker','image','inspect']:
-        return json.dumps([{'Id':'local','Config':{'User':'65532:65532','Labels':{
+        return json.dumps([{'Id':'sha256:'+'a'*64,'Config':{'User':'65532:65532','Labels':{
             'org.opencontainers.image.source':'https://github.com/hyperme-sh/api-keys-service',
             'org.opencontainers.image.revision':'a'*40}}}])
     if 'run' in args and args[args.index('--name')+1].endswith('-app'):
