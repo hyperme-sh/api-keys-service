@@ -23,11 +23,12 @@ tenant in `X-Tenant-ID` and a GitHub Actions OIDC bearer token with audience
 `spanopticon:oracles-issuance:production`. API Keys accepts the direct
 `terraform-production-site-backends.yml` dispatch in FyberLabs/infra on
 `main` in the `production` environment. With scoped authority enabled,
-Infra sets `API_KEYS_ORACLES_DEPLOYMENT_SUBJECT` to the existing catalogued
-s3r.ch network owner. API Keys rechecks User authority for that subject
-and issues a single service key with exactly `oracles:attest`.
+the workload sends the existing User subject it acts for in
+`X-API-Keys-Owner-Subject`. API Keys asks User on every request whether
+that subject is an active, enabled admin of the target network. The
+s3r.ch operation issues one service key with exactly `oracles:attest`.
 
-An empty JSON object reads the current state. To issue the key, submit
+An empty JSON object reads the current state for the same owner. To issue the key, submit
 `{"credential":"<prefix>.<secret>"}` with a randomly generated 8-byte
 hex prefix and 32-byte URL-safe secret. The response contains only the
 state and key ID. Infra retains the candidate in the named Key Vault
