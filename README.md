@@ -238,13 +238,12 @@ the declared `oracles:attest` service scope outside an organization.
 Deployment provides `API_KEYS_USER_AUTHORITY_URL`,
 `API_KEYS_USER_AUTHORITY_CA_FILE`, `API_KEYS_AUTHORITY_TOKEN_FILE`,
 `API_KEYS_AUTHORITY_GENERATION`, `API_KEYS_AUTHORITY_MANIFEST_SHA256`,
-`HYPERMESH_CONTROL_PLANE_URL`, `API_KEYS_FINGERPRINT_CA_FILE`,
-`API_KEYS_FINGERPRINT_TOKEN_FILE`, `API_KEYS_GATEWAY_URL`, and
-`API_KEYS_GATEWAY_CA_FILE`. All capability origins require verified HTTPS. The two token files
-hold distinct purpose credentials with private file permissions. Startup checks
-User authority, Plane registry and enforced Gateway scope protocol capabilities,
-plus forced tenant RLS and permanent database privileges. These are protocol
-checks, independent of service build revisions. Missing owners fail closed.
+`HYPERMESH_CONTROL_PLANE_URL`, `API_KEYS_FINGERPRINT_CA_FILE`, and
+`API_KEYS_FINGERPRINT_TOKEN_FILE`. Both capability origins require verified
+HTTPS. The two token files hold distinct purpose credentials with private file
+permissions. Startup checks User authority and Plane registry capabilities,
+forced tenant RLS and permanent database privileges. Missing owners fail closed.
+Gateway verifies strict key scope in its own rollout after API Keys is ready.
 
 Created keys bind to the verified organization or network and subject. Listing
 and mutation cannot use a caller-supplied organization to broaden this scope.
