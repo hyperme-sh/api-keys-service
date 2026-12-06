@@ -9,7 +9,7 @@ import sys
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from api.infrastructure.persistence.tenant_guc import set_current_tenant_id_guc
@@ -95,6 +95,12 @@ async def run(token: str, key_id: uuid.UUID) -> None:
     engine = runtime_engine(os.environ["DATABASE_URL"])
     try:
         async with async_sessionmaker(engine, expire_on_commit=False).begin() as session:
+            identity = (await session.execute(text(
+                "SELECT current_user,current_database(),rolsuper,rolbypassrls "
+                "FROM pg_roles WHERE rolname=current_user"
+            ))).one()
+            if tuple(identity) != ("reset_v1_api_keys_runtime", "controlplane_test_v1", False, False):
+                raise ValueError("Canonical TEST database role required")
             await set_current_tenant_id_guc(session, BINDING.tenant)
             await grant_scope(session, key_id)
     finally:
