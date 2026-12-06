@@ -1,6 +1,7 @@
 # Exercise registry version creation without any registry or Azure access.
 
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import textwrap
@@ -81,13 +82,53 @@ skopeo() {
                     calls = Path(temp) / status
                     result = subprocess.run(
                         ['bash', '-euo', 'pipefail', '-c',
-                         mock + script + '\nensure_version "fixture.azurecr.io/test:v1.2.3"'],
+                         mock + script + '\nensure_ghcr_version "ghcr.io/fixture/test:v1.2.3"'],
                         env={'STATUS': status, 'DIGEST': 'sha256:' + 'a' * 64,
                              'DOCKER_CONFIG': temp, 'CALLS': str(calls), 'snapshot': temp},
                         capture_output=True, text=True, check=False,
                     )
                     self.assertEqual(result.returncode == 0, success, result.stderr)
                     self.assertEqual(calls.exists(), copy)
+
+    def test_acr_copy_requires_confirmed_absence_and_preserves_existing_digest(self):
+        function = re.search(
+            r'^ {10}ensure_acr_version\(\) \{\n.*?^ {10}\}', PUBLISH, re.MULTILINE | re.DOTALL,
+        )
+        self.assertIsNotNone(function)
+        mock = r'''
+az() {
+  case "$3" in
+    show-tags) printf '%s\n' "$TAGS"; return "$LOOKUP_STATUS";;
+    show) jq -n --arg digest "$FOUND_DIGEST" '{digest: $digest}';;
+    *) return 99;;
+  esac
+}
+skopeo() { printf 'copy %s\n' "${@: -1}"; }
+'''
+        digest = 'sha256:' + 'a' * 64
+        target = 'acrfybercg47.azurecr.io/api-keys-service:v0.1.3'
+        for tags, status, found, success, copy in (
+            ('["v0.1.2","v0.1.30"]', 0, digest, True, True),
+            ('["v0.1.3"]', 0, digest, True, False),
+            ('["v0.1.3"]', 0, 'sha256:' + 'b' * 64, False, False),
+            ('[]', 1, digest, False, False),
+            ('null', 0, digest, False, False),
+            ('["v0.1.3","v0.1.3"]', 0, digest, False, False),
+            ('[]\n[]', 0, digest, False, False),
+            ('', 0, digest, False, False),
+        ):
+            with self.subTest(tags=tags, status=status, found=found):
+                result = subprocess.run(
+                    ['bash', '-euo', 'pipefail', '-c',
+                     mock + textwrap.dedent(function.group()) + '\nensure_acr_version'],
+                    env={'TAGS': tags, 'LOOKUP_STATUS': str(status), 'FOUND_DIGEST': found,
+                         'VERSION_TAG': 'v0.1.3', 'DIGEST': digest,
+                         'registry': 'acrfybercg47', 'target': target,
+                         'DOCKER_CONFIG': '/docker', 'snapshot': '/verified'},
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertEqual(result.stdout, f'copy docker://{target}\n' if copy else '')
 
 
 if __name__ == '__main__':
