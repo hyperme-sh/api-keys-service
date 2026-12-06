@@ -207,15 +207,26 @@ def run_probe(command, script, environment):
     return json.loads(result.stdout)
 
 
+def runner_ownership_file():
+    runner_temp = os.environ.get('RUNNER_TEMP')
+    run_id = os.environ.get('GITHUB_RUN_ID', '')
+    attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '')
+    if (os.environ.get('GITHUB_ACTIONS') != 'true' or not runner_temp
+            or not re.fullmatch(r'[0-9]+', run_id) or not re.fullmatch(r'[0-9]+', attempt)):
+        raise ValueError('Ownership recovery requires the GitHub Actions runner context')
+    return Path(runner_temp) / f'api-keys-runtime-{run_id}-{attempt}.owner'
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image')
-    parser.add_argument('--ownership-file',type=Path)
-    parser.add_argument('--cleanup',type=Path,metavar='OWNERSHIP_FILE')
+    parser.add_argument('--record-ownership', action='store_true')
+    parser.add_argument('--cleanup', action='store_true')
     args=parser.parse_args()
     if args.cleanup:
-        if args.image or args.ownership_file:parser.error('Cleanup is a separate operation')
-        recover(args.cleanup)
+        if args.image or args.record_ownership:parser.error('Cleanup is a separate operation')
+        recover(runner_ownership_file())
     else:
         if not args.image:parser.error('--image is required')
-        print(json.dumps(qualify(args.image,args.ownership_file),sort_keys=True))
+        ownership_file = runner_ownership_file() if args.record_ownership else None
+        print(json.dumps(qualify(args.image, ownership_file),sort_keys=True))

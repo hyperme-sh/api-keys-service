@@ -154,3 +154,15 @@ def test_recovery_rejects_linked_record_in_workspace(tmp_path, monkeypatch):
             m.recover(link)
         cleanup.assert_not_called()
     assert actual.is_file()
+
+
+def test_workflow_uses_one_runner_owned_record(tmp_path, monkeypatch):
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    monkeypatch.setenv('RUNNER_TEMP', str(tmp_path))
+    monkeypatch.setenv('GITHUB_RUN_ID', '123')
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '2')
+    assert m.runner_ownership_file() == tmp_path / 'api-keys-runtime-123-2.owner'
+
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', 'not-an-attempt')
+    with pytest.raises(ValueError, match='runner context'):
+        m.runner_ownership_file()

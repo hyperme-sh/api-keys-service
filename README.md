@@ -191,8 +191,8 @@ IR ownership and failed/successful fingerprint acknowledgements. Generated keys,
 JWTs and passwords stay in memory; containers and anonymous volumes are removed.
 SIGTERM unwinds through cleanup. CI also records only the generated owner name in
 a private file and runs an always-step recovery scoped to that owner label.
-Ownership files must be inside the current working directory or the GitHub
-Actions runner's temporary directory. Recovery reads regular files only.
+The recovery filename comes from the GitHub Actions run and attempt in the
+runner's temporary directory. Recovery reads regular files only.
 This is isolated qualification, not shared TEST deployment or live key acceptance.
 
 To reproduce using credential-free dependency fixtures:

@@ -27,8 +27,8 @@ jobs:
           revision=$(git rev-parse HEAD)
           docker build -f Dockerfile --label "org.opencontainers.image.revision=$revision" -t "$image" "$context"
           python3 scripts/check_runtime_layers.py --image "$image"
-          python3 scripts/qualify_runtime.py --image "$image" --ownership-file "$RUNNER_TEMP/api-keys-runtime-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.owner"
+          python3 scripts/qualify_runtime.py --image "$image" --record-ownership
       - name: Recover interrupted job-owned runtime fixture
         if: always()
         shell: bash
-        run: python3 scripts/qualify_runtime.py --cleanup "$RUNNER_TEMP/api-keys-runtime-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.owner"
+        run: python3 scripts/qualify_runtime.py --cleanup
