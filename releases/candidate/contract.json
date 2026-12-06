@@ -5,7 +5,7 @@
     "api_keys_service/account_lifecycle.py": "d16ff0fb46614b71e098fcce7a6819046be5409802e781d501c97b584b65ef03",
     "api_keys_service/allowlist.py": "ceacee327b57543f5a7df7b7fb64fe5897698df18b781d394b3db58e0207f327",
     "api_keys_service/app.py": "40e19b8899d2e8049533d8aa429449c364e10a953427c2f030d63ba73abaac51",
-    "api_keys_service/authority.py": "619c76dda2b511a696ecced608eb928f11454ac92e924de23b24e255b558bcc3",
+    "api_keys_service/authority.py": "9dba4aa04e9c740a8e5fffa3ba90bf8ad74c3f6c00aabcbc1c28ee1f2857e29c",
     "api_keys_service/crypto.py": "7ebb8f48841519ae73dde7bca135838f8d84ee7765bb86495f0f8f6e3bb37ce4",
     "api_keys_service/database.py": "f0e7e49b82ae8630951d48e97bc9f10c6c6a0c49969adaf415fae7c66010fe86",
     "api_keys_service/fingerprint.py": "ebda58c62732f2e18fa510b2b6b8342bf636231b91b28145cb7050129507f2e9",
