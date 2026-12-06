@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import runpy
 import signal
+import stat
 import subprocess
 import time
 import uuid
@@ -60,6 +61,34 @@ def interrupted(signum, frame):
     raise SystemExit(128+signum)
 
 
+def ownership_path(value):
+    path = Path(value)
+    workspace = Path.cwd()
+    if not path.name or '..' in path.parts:
+        raise ValueError('Ownership file must stay inside the workspace or runner temp directory')
+    parent = (workspace / path).parent.resolve(strict=True)
+    runner_temp = os.environ.get('RUNNER_TEMP') if os.environ.get('GITHUB_ACTIONS') == 'true' else None
+    if not parent.is_relative_to(workspace) and (
+        not runner_temp or not parent.is_relative_to(Path(runner_temp).resolve(strict=True))
+    ):
+        raise ValueError('Ownership file must stay inside the workspace or runner temp directory')
+    return parent / path.name
+
+
+def recover(value):
+    path = ownership_path(value)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return
+    with os.fdopen(fd, encoding='ascii') as record:
+        if not stat.S_ISREG(os.fstat(record.fileno()).st_mode):
+            raise ValueError('Ownership record must be a regular file')
+        prefix = record.read(len('api-keys-runtime-') + 33)
+    cleanup(prefix)
+    path.unlink()
+
+
 def qualify(image, ownership_file=None):
     previous=signal.signal(signal.SIGTERM, interrupted)
     try:return _qualify(image, ownership_file)
@@ -67,7 +96,11 @@ def qualify(image, ownership_file=None):
 
 
 def _qualify(image, ownership_file):
-    metadata=json.loads(call(['docker','image','inspect',image]))[0]
+    if not image or image.startswith('-'):
+        raise ValueError('An image reference is required')
+    if ownership_file is not None:
+        ownership_file = ownership_path(ownership_file)
+    metadata=json.loads(call(['docker','image','inspect','--',image]))[0]
     source=metadata['Config'].get('Labels') or {}
     if (source.get('org.opencontainers.image.source')!='https://github.com/hyperme-sh/api-keys-service'
             or not re.fullmatch('[a-f0-9]{40}',source.get('org.opencontainers.image.revision',''))
@@ -137,7 +170,7 @@ def _qualify(image, ownership_file):
         observed.update(run_probe([*probe,'-i',app,'python','-I','-','rotate'],probe_script,environment))
     finally:
         cleanup(prefix)
-        if ownership_file is not None:Path(ownership_file).unlink(missing_ok=True)
+        if ownership_file is not None:ownership_file.unlink(missing_ok=True)
     if call(['docker','ps','-aq','--filter','label=api-keys.qualifier.owner='+prefix]):
         raise RuntimeError('Owned fixture cleanup incomplete')
     return {'image_id':binary,'source_sha':source['org.opencontainers.image.revision'],
@@ -168,9 +201,7 @@ if __name__=='__main__':
     args=parser.parse_args()
     if args.cleanup:
         if args.image or args.ownership_file:parser.error('Cleanup is a separate operation')
-        if args.cleanup.exists():
-            cleanup(args.cleanup.read_text())
-            args.cleanup.unlink()
+        recover(args.cleanup)
     else:
         if not args.image:parser.error('--image is required')
         print(json.dumps(qualify(args.image,args.ownership_file),sort_keys=True))

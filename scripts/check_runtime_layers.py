@@ -38,9 +38,11 @@ def check_archive(path):
 
 
 def check_image(image):
+    if not image or image.startswith('-'):
+        raise ValueError('An image reference is required')
     with tempfile.TemporaryDirectory(prefix='api-keys-layer-check-') as directory:
         path = Path(directory) / 'image.tar'
-        subprocess.run(['docker', 'image', 'save', '--output', str(path), image],
+        subprocess.run(['docker', 'image', 'save', '--output', str(path), '--', image],
                        check=True, capture_output=True, timeout=180)
         check_archive(path)
 

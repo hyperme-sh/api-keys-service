@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import tarfile
+from unittest.mock import patch
 
 import pytest
 
@@ -62,3 +63,17 @@ def test_missing_layer_and_empty_manifest_refuse(tmp_path):
         path.write_bytes(tar([('manifest.json', json.dumps(manifest).encode())]))
         with pytest.raises((ValueError, KeyError)):
             m.check_archive(path)
+
+
+def test_docker_treats_the_image_as_a_positional_argument():
+    with patch.object(m, 'check_archive'), patch.object(m.subprocess, 'run') as run:
+        m.check_image('registry.example:5000/team/runtime:qualified')
+
+    assert run.call_args.args[0][-2:] == ['--', 'registry.example:5000/team/runtime:qualified']
+
+
+def test_rejects_option_shaped_image_before_docker():
+    with patch.object(m.subprocess, 'run') as run:
+        with pytest.raises(ValueError, match='image reference'):
+            m.check_image('-unexpected')
+        run.assert_not_called()
