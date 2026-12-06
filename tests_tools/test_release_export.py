@@ -23,16 +23,17 @@ def wheel(tmp_path, version='0.2.0', change=None):
 
 def test_snapshot_has_only_version_and_wheel_digest(tmp_path):
     package = wheel(tmp_path, '0.24.0')
-    assert exporter.snapshot(package) == {
+    raw = package.read_bytes()
+    assert exporter.snapshot(raw) == {
         'version': '0.24.0',
-        'wheel_sha256': hashlib.sha256(package.read_bytes()).hexdigest(),
+        'wheel_sha256': hashlib.sha256(raw).hexdigest(),
     }
 
 
 def test_runtime_change_is_detected_without_execution(tmp_path):
-    first = exporter.snapshot(wheel(tmp_path))
+    first = exporter.snapshot(wheel(tmp_path).read_bytes())
     def change(f):f['api_keys_service/model.py']=b'raise RuntimeError("do not import")\n'
-    second = exporter.snapshot(wheel(tmp_path, change=change))
+    second = exporter.snapshot(wheel(tmp_path, change=change).read_bytes())
     assert first['version'] == second['version']
     assert first['wheel_sha256'] != second['wheel_sha256']
 
@@ -44,12 +45,13 @@ def test_runtime_change_is_detected_without_execution(tmp_path):
     lambda f:f.update({'api_keys_service-0.2.0.dist-info/METADATA':b'Name: other\nVersion: 0.2.0\n'}),
 ])
 def test_invalid_inventory_or_identity_rejected(tmp_path,change):
-    with pytest.raises(ValueError):exporter.snapshot(wheel(tmp_path,change=change))
+    with pytest.raises(ValueError):
+        exporter.snapshot(wheel(tmp_path, change=change).read_bytes())
 
 
 def test_candidate_is_bound_to_the_tested_wheel(tmp_path):
     package = wheel(tmp_path, '0.1.1')
-    metadata = exporter.snapshot(package)
+    metadata = exporter.snapshot(package.read_bytes())
     (tmp_path / 'pyproject.toml').write_text('[project]\nversion = "0.1.1"\n')
 
     digest = hashlib.sha256(package.read_bytes()).hexdigest()

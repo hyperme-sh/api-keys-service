@@ -73,7 +73,9 @@ uv pip install --no-build --no-config --python "$scratch/venv/bin/python" --no-d
 python3 scripts/verify-test-results.py "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml"
 
 # Provide the candidate declaration from the same wheel that passed package checks.
-python3 scripts/export_release_candidate.py "$scratch"/dist/*.whl > "$scratch/release.json"
+tested_wheels=("$scratch"/dist/*.whl)
+[[ ${#tested_wheels[@]} -eq 1 ]]
+python3 scripts/export_release_candidate.py < "${tested_wheels[0]}" > "$scratch/release.json"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
     printf '### Release candidate\n\n```json\n'

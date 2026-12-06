@@ -1,17 +1,16 @@
 """Verify the API Keys candidate version and the digest of its tested wheel."""
-import argparse
 import email.parser
 import hashlib
 import io
 import json
 from pathlib import Path, PurePosixPath
 import re
+import sys
 import tomllib
 import zipfile
 
 
-def snapshot(wheel):
-    raw = Path(wheel).read_bytes()
+def snapshot(raw):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)) or any('..' in PurePosixPath(n).parts or n.startswith('/') for n in names):
@@ -66,8 +65,5 @@ def release_candidate(root, metadata):
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('wheel', type=Path)
-    args = parser.parse_args()
-    manifest = release_candidate(Path(__file__).resolve().parents[1], snapshot(args.wheel))
+    manifest = release_candidate(Path(__file__).resolve().parents[1], snapshot(sys.stdin.buffer.read()))
     print(json.dumps(manifest, indent=2, sort_keys=True))
