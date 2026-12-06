@@ -316,3 +316,5 @@ endpoint and the service revokes the recorded predecessor.
 The User 0.2.1 owner migration must install the deployment rotation columns before
 the binding is enabled. The non-expiring Contacts issuer is retired with this
 cutover.
+
+The Squad roster operation excludes the separate TEST signup grant.

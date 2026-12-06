@@ -41,6 +41,7 @@ def test_scope_and_operation_are_environment_generic(monkeypatch, operation):
     monkeypatch.setattr(authority, "enabled", lambda: True)
     for environment in ("test", "production"):
         binding = configured(operation, environment)
+        assert "acl:statements:test-signup" not in binding.scopes
         raw = {name: str(value) if isinstance(value, uuid.UUID) else value
                for name, value in vars(binding).items() if name != "operation"}
         monkeypatch.setenv("API_KEYS_DEPLOYMENT_CREDENTIAL_BINDINGS", json.dumps({operation: raw}))

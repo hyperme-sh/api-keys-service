@@ -27,7 +27,7 @@ Operation = Literal["contacts", "squad-roster"]
 SCOPES = {
     "contacts": ("acl:contacts:read", "acl:contacts:write"),
     "squad-roster": (
-        "acl:statements:read", "acl:statements:write", "acl:statements:test-signup",
+        "acl:statements:read", "acl:statements:write",
         "storage:replays:consume", "acl:delegations:read", "acl:delegations:write",
         "storage:records:read", "storage:records:write", "storage:records:delete",
     ),
@@ -104,8 +104,12 @@ OWNER_KEYS = """
      WHERE k.tenant_id = :tenant AND k.created_by_sub = :owner AND k.purpose = 'service'
        AND b.owner_sub = :owner AND b.network_id = 's3r.ch' AND b.scope_kind = 'network'
        AND b.organization_id IS NULL
-       AND k.scopes::jsonb @> CAST(:scopes AS jsonb)
-       AND k.scopes::jsonb <@ CAST(:scopes AS jsonb)
+       AND (
+           (k.scopes::jsonb @> CAST(:scopes AS jsonb) AND k.scopes::jsonb <@ CAST(:scopes AS jsonb))
+           OR (k.id = :legacy AND b.deployment_operation IS NULL
+               AND k.scopes::jsonb @> CAST(:legacy_scopes AS jsonb)
+               AND k.scopes::jsonb <@ CAST(:legacy_scopes AS jsonb))
+       )
 """
 
 
@@ -133,8 +137,13 @@ async def prepare_operation(session, binding, action):
         selected, action, purpose="service", scopes=binding.scopes, deployment_operation=binding.operation
     )
     await require_owner_open(session, binding.tenant, binding.subject)
+    legacy_scopes = binding.scopes
+    if binding.operation == "squad-roster":
+        # Recognize the exact old TEST broker only as a declared predecessor.
+        legacy_scopes += ("acl:statements:test-signup",)
     params = {"tenant": binding.tenant, "owner": binding.subject, "operation": binding.operation,
-              "scopes": json.dumps(binding.scopes)}
+              "scopes": json.dumps(binding.scopes), "legacy": binding.legacy_key_id,
+              "legacy_scopes": json.dumps(legacy_scopes)}
     await session.execute(text(
         "SELECT pg_advisory_xact_lock(hashtextextended(:scope, 0))"
     ), {"scope": f"api-key-deployment:{binding.tenant}:{binding.subject}:{binding.operation}"})
@@ -216,7 +225,7 @@ async def acknowledge_adoption(session, binding, rotation_id):
                 AND (b.deployment_operation = :operation OR
                      (b.deployment_operation IS NULL AND k.id = :legacy))
             )
-        """), params | {"predecessor": current["deployment_predecessor_id"], "legacy": binding.legacy_key_id})
+        """), params | {"predecessor": current["deployment_predecessor_id"]})
     return result
 
 
