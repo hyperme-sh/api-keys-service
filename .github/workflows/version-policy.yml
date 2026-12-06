@@ -15,7 +15,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/check-version-policy.py
-      - name: Verify owner release compatibility
+      - name: Verify owner release identity
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}

@@ -9,4 +9,4 @@ Public container publication and the remaining Apache repositories are tracked i
 
 Pull-request and `main` checks still build and test the source, including any clean-source or secret scan already in those jobs, and then discard temporary distribution files. They do not retain or publish package artifacts.
 
-The owner version policy runs on tag pushes. The former package release-channel workflow has been removed.
+The owner version policy runs on tag pushes and checks the tag against the candidate version and artifact digest. Package CI verifies that digest against the wheel it tested.

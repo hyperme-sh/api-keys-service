@@ -6,8 +6,6 @@
         "sha256": "8636b6740defa41c18d85f6d8e5a4ef0600856d7e29e19de78326049bd11741e",
         "uri": "urn:sha256:8636b6740defa41c18d85f6d8e5a4ef0600856d7e29e19de78326049bd11741e"
       },
-      "contract": "contract.json",
-      "contract_sha256": "06e54e79c0f01840ff34cf515136c95927c95db74dcc21357c22ec005caa039c",
       "version": "0.1.4"
     }
   },
