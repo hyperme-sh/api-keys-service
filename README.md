@@ -41,6 +41,15 @@ Account closure, when `ACCOUNT_CLOSURE_ENFORCEMENT_ENABLED=true`, serializes min
 
 `purpose` accepts `renter`, `ir`, and `service`. The aliases `service_account`, `service-account`, and `named service account` are stored as `service`.
 
+The TEST s3r.ch statement owner can add `acl:statements:resolve-owner-chain`
+with `PUT /api/v1/api-keys/{key_id}/test-statement-owner-chain-scope`.
+The deployment owner selects the current key ID with
+`API_KEYS_TEST_OWNER_CHAIN_GRANT_KEY_ID`. The request requires the current
+s3r.ch TEST network-owner session and the existing service credential in the
+`credential` field. The service validates the key and the resulting scope set
+with User Service before changing the row under lock. Retries return the same
+key ID and scopes. The key bytes, fingerprint and other scopes are preserved.
+
 ## Practical use
 
 Install Python 3.13 and [uv](https://docs.astral.sh/uv/) 0.11.26. Direct dependencies, pinned in `pyproject.toml` and `uv.lock`, are `controlplane-api` 0.23.0, `auth-service` 0.2.0, `controlplane-core` 0.1.0, `controlplane-db` 0.1.0, `controlplane-events` 0.1.0, `controlplane-identity` 0.15.0, and `bcrypt` 5.0.0. The lock also pulls `controlplane-tenancy` 0.14.0 and `operator-ban-store` 0.1.0 (from `user-service`). `uv sync --frozen` needs read access to those `hyperme-sh` repositories.
