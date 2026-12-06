@@ -19,6 +19,7 @@ from controlplane_db.models import ApiKey
 from api_keys_service.account_lifecycle import require_owner_open
 from api_keys_service import authority
 from api_keys_service.deployment_credentials import is_managed_scope
+from api_keys_service.oracles_issuance import requires_workload_issuance
 
 from api_keys_service.allowlist import (
     IR_MINT_REFUSED,
@@ -124,7 +125,9 @@ async def create_api_key(
             status_code=403,
             detail="smoke session may only mint a renter key",
         )
-    if body.purpose == "service" and is_managed_scope(body.scopes):
+    if body.purpose == "service" and (
+        is_managed_scope(body.scopes) or requires_workload_issuance(tid, body.scopes)
+    ):
         raise HTTPException(403, "These service scopes require deployment credential issuance")
     selection = None
     if authority.enabled():
