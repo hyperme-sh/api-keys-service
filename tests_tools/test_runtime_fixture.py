@@ -13,7 +13,14 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 def test_rejects_other_runtime_before_creating_any_fixture():
     with patch.object(m,'call',return_value=json.dumps([{'Config':{'Labels':{},'User':'0'},'Id':'other'}])) as call:
         with pytest.raises(ValueError):m.qualify('candidate')
-        assert call.call_count==1
+        call.assert_called_once_with(['docker', 'image', 'inspect', '--', 'candidate'])
+
+
+def test_rejects_option_shaped_image_before_docker():
+    with patch.object(m, 'call') as call:
+        with pytest.raises(ValueError, match='image reference'):
+            m.qualify('-unexpected')
+        call.assert_not_called()
 
 
 def test_failed_start_cleans_only_random_owned_postgres():
@@ -69,7 +76,7 @@ finally:
     print(json.dumps(calls))
 '''
     record=tmp_path/'owner'
-    result=subprocess.run([sys.executable,'-c',program,str(ROOT/'scripts/qualify_runtime.py'),str(record)],
+    result=subprocess.run([sys.executable,'-c',program,str(ROOT/'scripts/qualify_runtime.py'),str(record)], cwd=tmp_path,
                           text=True,capture_output=True,timeout=10)
     assert result.returncode==143
     calls=json.loads(result.stdout)
@@ -102,3 +109,60 @@ def test_recovery_rejects_arbitrary_owner_before_docker():
     with patch.object(m,'call') as call:
         with pytest.raises(ValueError):m.cleanup('someone-elses-database')
         call.assert_not_called()
+
+
+def test_refuses_ownership_path_outside_workspace(tmp_path, monkeypatch):
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (workspace / 'linked').symlink_to(outside, target_is_directory=True)
+
+    with patch.object(m, 'call') as call:
+        with pytest.raises(ValueError, match='inside the workspace'):
+            m.qualify('candidate', workspace / 'linked/owner')
+        call.assert_not_called()
+    assert not list(outside.iterdir())
+
+
+def test_recovery_allows_a_regular_record_in_runner_temp(tmp_path, monkeypatch):
+    workspace = tmp_path / 'workspace'
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    monkeypatch.setenv('RUNNER_TEMP', str(tmp_path))
+    record = tmp_path / 'fixture.owner'
+    prefix = 'api-keys-runtime-' + 'a' * 32
+    record.write_text(prefix)
+
+    with patch.object(m, 'cleanup') as cleanup:
+        m.recover(record)
+        cleanup.assert_called_once_with(prefix)
+    assert not record.exists()
+
+
+def test_recovery_rejects_linked_record_in_workspace(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    actual = tmp_path / 'record'
+    actual.write_text('api-keys-runtime-' + 'a' * 32)
+    link = tmp_path / 'linked'
+    link.symlink_to(actual)
+
+    with patch.object(m, 'cleanup') as cleanup:
+        with pytest.raises(OSError):
+            m.recover(link)
+        cleanup.assert_not_called()
+    assert actual.is_file()
+
+
+def test_workflow_uses_one_runner_owned_record(tmp_path, monkeypatch):
+    monkeypatch.setenv('GITHUB_ACTIONS', 'true')
+    monkeypatch.setenv('RUNNER_TEMP', str(tmp_path))
+    monkeypatch.setenv('GITHUB_RUN_ID', '123')
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '2')
+    assert m.runner_ownership_file() == tmp_path / 'api-keys-runtime-123-2.owner'
+
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', 'not-an-attempt')
+    with pytest.raises(ValueError, match='runner context'):
+        m.runner_ownership_file()

@@ -5,12 +5,14 @@ loopback is available. Generated credentials stay in process environments;
 cleanup removes only job-owned containers, volumes and the fixture image.
 """
 import argparse
+from contextlib import ExitStack, contextmanager, suppress
 import json
 import os
 from pathlib import Path
 import re
 import runpy
 import signal
+import stat
 import subprocess
 import time
 import uuid
@@ -60,14 +62,55 @@ def interrupted(signum, frame):
     raise SystemExit(128+signum)
 
 
+@contextmanager
+def ownership_location(value):
+    path = Path(value)
+    workspace = Path.cwd()
+    if not path.name or '..' in path.parts:
+        raise ValueError('Ownership file must stay inside the workspace or runner temp directory')
+    parent = (workspace / path).parent.resolve(strict=True)
+    runner_temp = os.environ.get('RUNNER_TEMP') if os.environ.get('GITHUB_ACTIONS') == 'true' else None
+    if not parent.is_relative_to(workspace) and (
+        not runner_temp or not parent.is_relative_to(Path(runner_temp).resolve(strict=True))
+    ):
+        raise ValueError('Ownership file must stay inside the workspace or runner temp directory')
+    directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        yield directory, path.name
+    finally:
+        os.close(directory)
+
+
+def recover(value):
+    with ownership_location(value) as (directory, name):
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        except FileNotFoundError:
+            return
+        with os.fdopen(fd, encoding='ascii') as record:
+            if not stat.S_ISREG(os.fstat(record.fileno()).st_mode):
+                raise ValueError('Ownership record must be a regular file')
+            prefix = record.read(len('api-keys-runtime-') + 33)
+        cleanup(prefix)
+        os.unlink(name, dir_fd=directory)
+
+
 def qualify(image, ownership_file=None):
     previous=signal.signal(signal.SIGTERM, interrupted)
-    try:return _qualify(image, ownership_file)
-    finally:signal.signal(signal.SIGTERM, previous)
+    try:
+        with ExitStack() as stack:
+            ownership = None
+            if ownership_file is not None:
+                ownership = stack.enter_context(ownership_location(ownership_file))
+            return _qualify(image, ownership)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
-def _qualify(image, ownership_file):
-    metadata=json.loads(call(['docker','image','inspect',image]))[0]
+def _qualify(image, ownership):
+    if not image or image.startswith('-'):
+        raise ValueError('An image reference is required')
+    metadata=json.loads(call(['docker','image','inspect','--',image]))[0]
     source=metadata['Config'].get('Labels') or {}
     if (source.get('org.opencontainers.image.source')!='https://github.com/hyperme-sh/api-keys-service'
             or not re.fullmatch('[a-f0-9]{40}',source.get('org.opencontainers.image.revision',''))
@@ -85,10 +128,12 @@ def _qualify(image, ownership_file):
     environment['DATABASE_URL']='postgresql+asyncpg://api_keys_fixture_runtime:'+environment['RUNTIME_DB_PASSWORD']+'@127.0.0.1:5432/postgres'
     names=('DATABASE_URL','FIXTURE_TENANT','FIXTURE_OTHER_TENANT','API_KEYS_INTERNAL_TOKEN','HYPERMESH_INTERNAL_TOKEN',
            'API_KEY_EXCHANGE_JWT_SECRET','HYPERMESH_CONTROL_PLANE_URL','ACCOUNT_CLOSURE_ENFORCEMENT_ENABLED','HOST','PORT')
-    if ownership_file is not None:
+    if ownership is not None:
         # Names only, never credentials. Exclusive creation prevents replacing a
         # previous interrupted run's recovery record.
-        with open(ownership_file, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as record:
+        owner_directory, owner_name = ownership
+        fd = os.open(owner_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=owner_directory)
+        with os.fdopen(fd, 'w', encoding='ascii') as record:
             record.write(prefix)
     try:
         fixture_image = prefix + ':postgres'
@@ -137,7 +182,9 @@ def _qualify(image, ownership_file):
         observed.update(run_probe([*probe,'-i',app,'python','-I','-','rotate'],probe_script,environment))
     finally:
         cleanup(prefix)
-        if ownership_file is not None:Path(ownership_file).unlink(missing_ok=True)
+        if ownership is not None:
+            with suppress(FileNotFoundError):
+                os.unlink(owner_name, dir_fd=owner_directory)
     if call(['docker','ps','-aq','--filter','label=api-keys.qualifier.owner='+prefix]):
         raise RuntimeError('Owned fixture cleanup incomplete')
     return {'image_id':binary,'source_sha':source['org.opencontainers.image.revision'],
@@ -160,17 +207,26 @@ def run_probe(command, script, environment):
     return json.loads(result.stdout)
 
 
+def runner_ownership_file():
+    runner_temp = os.environ.get('RUNNER_TEMP')
+    run_id = os.environ.get('GITHUB_RUN_ID', '')
+    attempt = os.environ.get('GITHUB_RUN_ATTEMPT', '')
+    if (os.environ.get('GITHUB_ACTIONS') != 'true' or not runner_temp
+            or not re.fullmatch(r'[0-9]+', run_id) or not re.fullmatch(r'[0-9]+', attempt)):
+        raise ValueError('Ownership recovery requires the GitHub Actions runner context')
+    return Path(runner_temp) / f'api-keys-runtime-{run_id}-{attempt}.owner'
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--image')
-    parser.add_argument('--ownership-file',type=Path)
-    parser.add_argument('--cleanup',type=Path,metavar='OWNERSHIP_FILE')
+    parser.add_argument('--record-ownership', action='store_true')
+    parser.add_argument('--cleanup', action='store_true')
     args=parser.parse_args()
     if args.cleanup:
-        if args.image or args.ownership_file:parser.error('Cleanup is a separate operation')
-        if args.cleanup.exists():
-            cleanup(args.cleanup.read_text())
-            args.cleanup.unlink()
+        if args.image or args.record_ownership:parser.error('Cleanup is a separate operation')
+        recover(runner_ownership_file())
     else:
         if not args.image:parser.error('--image is required')
-        print(json.dumps(qualify(args.image,args.ownership_file),sort_keys=True))
+        ownership_file = runner_ownership_file() if args.record_ownership else None
+        print(json.dumps(qualify(args.image, ownership_file),sort_keys=True))
