@@ -28,7 +28,7 @@ from api_keys_service.allowlist import (
     smoke_may_mint,
     smoke_owns_key,
 )
-from api_keys_service.crypto import hash_secret, verify_secret, verify_service_secret
+from api_keys_service.crypto import hash_secret, verify_secret, verify_service_key
 from api_keys_service.fingerprint import (
     FingerprintRevokeError,
     FingerprintPublishError,
@@ -364,7 +364,7 @@ async def internal_validate(
         return InternalValidateResponse(valid=False)
     purpose = getattr(row, "purpose", None) or "renter"
     if purpose == "service":
-        verified = await verify_service_secret(row.tenant_id, row.id, secret, row.secret_hash)
+        verified = await verify_service_key(row.tenant_id, row.id, raw, row.secret_hash)
     else:
         verified = await asyncio.to_thread(verify_secret, secret, row.secret_hash)
     if not verified:
