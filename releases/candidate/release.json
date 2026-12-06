@@ -3,11 +3,11 @@
     "api-keys-service": {
       "artifact": {
         "kind": "package",
-        "sha256": "1db0b7d8543bd5a3438902cffbcf060ff9c01b15e07926c3cdd0ed9e89353b78",
-        "uri": "urn:sha256:1db0b7d8543bd5a3438902cffbcf060ff9c01b15e07926c3cdd0ed9e89353b78"
+        "sha256": "3dc4bac41997eaf18304d9a01d49788169fef0ea687ba0bc3425f50c1ecd7cc4",
+        "uri": "urn:sha256:3dc4bac41997eaf18304d9a01d49788169fef0ea687ba0bc3425f50c1ecd7cc4"
       },
       "contract": "contract.json",
-      "contract_sha256": "d41624d08b2d47ecb8fae38816fd061911bf70bd045e83f30774a977c134a313",
+      "contract_sha256": "0c6522f4875a48bf2ec0a945b1d24c84b44df64ff1cafa42a8b33a7516e2a764",
       "version": "0.1.3"
     }
   },
