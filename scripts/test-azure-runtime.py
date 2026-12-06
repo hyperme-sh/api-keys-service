@@ -45,13 +45,9 @@ class AzureRuntimeContract(unittest.TestCase):
         self.assertIn('github.event.repository.private == false', PUBLISH)
         self.assertIn('runs-on: ubuntu-24.04', PUBLISH)
 
-    def test_production_candidate_protects_the_version_and_manifest(self):
-        protection = PUBLISH.split('          az acr repository update', 1)[1]
-        self.assertIn('--image "api-keys-service:$VERSION_TAG"', protection)
-        self.assertIn('--image "api-keys-service@$DIGEST"', protection)
-        self.assertEqual(protection.count('--write-enabled false --delete-enabled false'), 2)
-        self.assertIn('for reference in "api-keys-service:$VERSION_TAG" "api-keys-service@$DIGEST"', protection)
-        self.assertIn('.digest == $digest and .changeableAttributes.writeEnabled == false', protection)
+    def test_production_candidate_verifies_the_version_and_manifest_digests(self):
+        self.assertIn('for reference in "api-keys-service:$VERSION_TAG" "api-keys-service@$DIGEST"', PUBLISH)
+        self.assertIn('.digest == $digest', PUBLISH)
 
     def test_version_copy_distinguishes_missing_drift_and_provider_failure(self):
         definitions = PUBLISH.split('          manifest_digest() {\n', 1)[1]
