@@ -313,6 +313,6 @@ window opens when 156 hours remain. Two keys may overlap. After the consumer
 adopts the successor, the same workload calls the corresponding `/adopt`
 endpoint and the service revokes the recorded predecessor.
 
-The User owner migration must install the deployment rotation columns before
+The User 0.2.1 owner migration must install the deployment rotation columns before
 the binding is enabled. The non-expiring Contacts issuer is retired with this
 cutover.
