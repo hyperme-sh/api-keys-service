@@ -108,15 +108,19 @@ def qualify(image, ownership_file=None):
 
 
 def _qualify(image, ownership):
-    if not image or image.startswith('-'):
+    reference = re.fullmatch(r'[A-Za-z0-9\[][A-Za-z0-9.:/@_+\[\]-]*', image)
+    if reference is None:
         raise ValueError('An image reference is required')
-    metadata=json.loads(call(['docker','image','inspect','--',image]))[0]
+    [metadata] = json.loads(call(['docker', 'image', 'inspect', '--', reference[0]]))
     source=metadata['Config'].get('Labels') or {}
     if (source.get('org.opencontainers.image.source')!='https://github.com/hyperme-sh/api-keys-service'
             or not re.fullmatch('[a-f0-9]{40}',source.get('org.opencontainers.image.revision',''))
             or metadata['Config'].get('User')!='65532:65532'):
         raise ValueError('Exact local standalone API keys runtime required')
-    binary=metadata['Id'];prefix='api-keys-runtime-'+uuid.uuid4().hex
+    binary = metadata.get('Id')
+    if not isinstance(binary, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', binary):
+        raise ValueError('Docker did not return one exact image ID')
+    prefix='api-keys-runtime-'+uuid.uuid4().hex
     pg,app,bootstrap_name=prefix+'-postgres',prefix+'-app',prefix+'-bootstrap'
     environment=dict(os.environ,POSTGRES_PASSWORD=uuid.uuid4().hex,RUNTIME_DB_PASSWORD=uuid.uuid4().hex,
         POOL_PASSWORD=uuid.uuid4().hex,ROTATED_POOL_PASSWORD=uuid.uuid4().hex,POOL_ADMIN_PASSWORD=uuid.uuid4().hex,
@@ -156,7 +160,7 @@ def _qualify(image, ownership):
                 '--mount', f'type=bind,src={SCHEMA_ADAPTER},dst=/db_schema.py,readonly',
                 '--mount', f'type=bind,src={schema_source},dst=/db-schema,readonly',
             ]
-            call([*bootstrap, *schema_mounts, binary, '-I', '/fixture.py'], env=environment)
+            call([*bootstrap, *schema_mounts, '--', binary, '-I', '/fixture.py'], env=environment)
         broker = (ROOT/'scripts/runtime/pgbouncer.sh').read_text()
         broker_exec = ['docker','exec','-i','--user','postgres']
         for name in ('RUNTIME_DB_PASSWORD','POOL_PASSWORD','POOL_ADMIN_PASSWORD','ROTATED_POOL_PASSWORD'):
@@ -171,7 +175,7 @@ def _qualify(image, ownership):
                   '--tmpfs','/run/api-keys-fixture:rw,nosuid,nodev,noexec,mode=0700,uid=65532,gid=65532',
                   '--mount','type=bind,src='+str(ROOT/'scripts/runtime/passfile_entrypoint.py')+',dst=/passfile_entrypoint.py,readonly']
         app_environment=dict(environment,POOL_CERT=cert)
-        call([*command,binary,'-I','/passfile_entrypoint.py'],env=app_environment)
+        call([*command, '--', binary, '-I', '/passfile_entrypoint.py'], env=app_environment)
         probe=['docker','exec']
         for name in (*names,'POOL_PASSWORD','POOL_ADMIN_PASSWORD','POSTGRES_PASSWORD','ROTATED_POOL_PASSWORD'):
             probe+=['--env',name]
