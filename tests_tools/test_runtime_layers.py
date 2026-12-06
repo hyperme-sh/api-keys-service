@@ -65,11 +65,23 @@ def test_missing_layer_and_empty_manifest_refuse(tmp_path):
             m.check_archive(path)
 
 
-def test_docker_treats_the_image_as_a_positional_argument():
+def test_docker_inspects_reference_and_saves_exact_image_id():
+    image_id = 'sha256:' + 'a' * 64
     with patch.object(m, 'check_archive'), patch.object(m.subprocess, 'run') as run:
+        run.return_value.stdout = image_id + '\n'
         m.check_image('registry.example:5000/team/runtime:qualified')
 
-    assert run.call_args.args[0][-2:] == ['--', 'registry.example:5000/team/runtime:qualified']
+    inspect, save = [call.args[0] for call in run.call_args_list]
+    assert inspect[-2:] == ['--', 'registry.example:5000/team/runtime:qualified']
+    assert save[-2:] == ['--', image_id]
+
+
+def test_refuses_inspection_without_one_exact_image():
+    with patch.object(m.subprocess, 'run') as run:
+        run.return_value.stdout = 'unknown\n'
+        with pytest.raises(ValueError, match='exact image ID'):
+            m.check_image('candidate')
+        assert run.call_count == 1
 
 
 def test_rejects_option_shaped_image_before_docker():
