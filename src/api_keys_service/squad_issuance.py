@@ -25,9 +25,7 @@ from controlplane_db.models import ApiKey
 
 
 SCOPES = ("acl:statements:read", "acl:statements:write")
-CONTACTS_SCOPES = ("acl:contacts:read", "acl:contacts:write")
 WORKFLOW_REF = re.compile(r"FyberLabs/infra/\.github/workflows/[a-z0-9-]+\.yml@refs/heads/main")
-CONTACTS_TENANT = uuid.UUID("afee9b29-1706-5590-bbbf-e58df8945ac0")
 
 
 @dataclass(frozen=True)
@@ -39,38 +37,32 @@ class SquadBinding:
     repository_id: str
     owner_id: str
     operation: str
-    contacts: bool = False
     job_workflow_ref: str | None = None
 
     @property
     def scopes(self) -> tuple[str, ...]:
-        return CONTACTS_SCOPES if self.contacts else SCOPES
+        return SCOPES
 
     @property
     def audience(self) -> str:
-        purpose = "contacts" if self.contacts else "squad-statement"
-        return f"spanopticon:{purpose}-issuance:{self.environment}"
+        return f"spanopticon:squad-statement-issuance:{self.environment}"
 
     @property
     def name(self) -> str:
         plane = "test" if self.environment == "test" else "prod"
-        purpose = "contacts" if self.contacts else "squad-statement-source"
-        return f"s3rch-{plane}-{purpose}-key-{self.operation}"
+        return f"s3rch-{plane}-squad-statement-source-key-{self.operation}"
 
 
-def configured_binding(*, contacts: bool = False) -> SquadBinding:
-    setting = "API_KEYS_CONTACTS_TEST_DEPLOYMENT_BINDING" if contacts else "API_KEYS_SQUAD_DEPLOYMENT_BINDING"
-    raw = os.environ.get(setting)
+def configured_binding() -> SquadBinding:
+    raw = os.environ.get("API_KEYS_SQUAD_DEPLOYMENT_BINDING")
     if raw is None or not authority.enabled():
         raise HTTPException(404, "Squad deployment issuance unavailable")
     try:
         value = json.loads(raw)
-        binding = SquadBinding(**{**value, "tenant": uuid.UUID(value["tenant"])}, contacts=contacts)
-        if ((contacts and (binding.environment != "test" or binding.tenant != CONTACTS_TENANT))
-                or binding.environment not in {"test", "production"}
+        binding = SquadBinding(**{**value, "tenant": uuid.UUID(value["tenant"])})
+        if (binding.environment not in {"test", "production"}
                 or not WORKFLOW_REF.fullmatch(binding.workflow_ref)
-                or ("job_workflow_ref" in value
-                    and (not contacts or not WORKFLOW_REF.fullmatch(binding.job_workflow_ref)))
+                or "job_workflow_ref" in value
                 or not all(re.fullmatch(r"[1-9][0-9]{0,19}", item)
                            for item in (binding.repository_id, binding.owner_id))
                 or str(uuid.UUID(binding.subject)) != binding.subject
@@ -81,7 +73,7 @@ def configured_binding(*, contacts: bool = False) -> SquadBinding:
     return binding
 
 
-def require_deployment_claims(claims: dict, binding: SquadBinding) -> None:
+def require_deployment_claims(claims: dict, binding: SquadBinding, *, allowed_events=()) -> None:
     expected = {
         "aud": binding.audience,
         "repository": "FyberLabs/infra",
@@ -92,7 +84,8 @@ def require_deployment_claims(claims: dict, binding: SquadBinding) -> None:
         "ref": "refs/heads/main",
         "workflow_ref": binding.workflow_ref,
     }
-    if any(claims.get(name) != value for name, value in expected.items()):
+    if (any(claims.get(name) != value for name, value in expected.items())
+            or (allowed_events and claims.get("event_name") not in allowed_events)):
         raise HTTPException(403, "Squad deployment identity refused")
     job_ref = binding.job_workflow_ref
     if job_ref is not None:
@@ -182,7 +175,7 @@ def deployment_signing_key(token: str, binding: SquadBinding):
         raise HTTPException(503, "Squad issuer verification unavailable") from None
 
 
-def verify_deployment_token(token: str, binding: SquadBinding) -> None:
+def verify_deployment_token(token: str, binding: SquadBinding, *, allowed_events=()) -> None:
     issuer = "https://token.actions.githubusercontent.com"
     try:
         key = deployment_signing_key(token, binding)
@@ -195,7 +188,7 @@ def verify_deployment_token(token: str, binding: SquadBinding) -> None:
         raise HTTPException(503, "Squad issuer verification unavailable") from None
     except jwt.PyJWTError:
         raise HTTPException(401, "Squad issuer token refused") from None
-    require_deployment_claims(claims, binding)
+    require_deployment_claims(claims, binding, allowed_events=allowed_events)
 
 
 _github_keys = jwt.PyJWKClient(
@@ -212,18 +205,6 @@ async def reconcile_squad_credential(
     session: AsyncSession = Depends(get_db_session),
 ):
     return await reconcile_deployment_credential(request, candidate, authorization, session, configured_binding())
-
-
-@router.put("/internal/contacts-test-credential", include_in_schema=False)
-async def reconcile_contacts_credential(
-    request: Request,
-    candidate: SquadCandidate,
-    authorization: str | None = Header(None),
-    session: AsyncSession = Depends(get_db_session),
-):
-    return await reconcile_deployment_credential(
-        request, candidate, authorization, session, configured_binding(contacts=True)
-    )
 
 
 async def reconcile_deployment_credential(request, candidate, authorization, session, binding):

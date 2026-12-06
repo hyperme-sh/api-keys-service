@@ -80,7 +80,7 @@ def credential(variable="API_KEYS_AUTHORITY_TOKEN_FILE"):
         raise HTTPException(503,'Key authority credential unavailable') from None
 
 
-async def authorize(selection,operation,*,purpose=None,scopes=()):
+async def authorize(selection,operation,*,purpose=None,scopes=(),deployment_operation=None):
     base=os.environ.get('API_KEYS_USER_AUTHORITY_URL','').rstrip('/')
     parsed=urlsplit(base)
     if (parsed.scheme != 'https' or not parsed.hostname or parsed.username
@@ -91,6 +91,8 @@ async def authorize(selection,operation,*,purpose=None,scopes=()):
         organization_id=str(selection.organization_id) if selection.organization_id else None,
         scope_kind=selection.scope_kind,generation=selection.generation,
         manifest_sha256=selection.manifest_sha256,operation=operation,purpose=purpose,scopes=list(scopes))
+    if deployment_operation is not None:
+        body['deployment_operation'] = deployment_operation
     try:
         context=ssl.create_default_context(cafile=os.environ.get('API_KEYS_USER_AUTHORITY_CA_FILE') or None)
         async with httpx.AsyncClient(timeout=3,trust_env=False,follow_redirects=False,verify=context) as client:
@@ -147,6 +149,27 @@ async def bind(session,row,selection):
             generation=selection.generation,manifest=selection.manifest_sha256))
 
 
+async def bind_deployment(session, row, selection, *, operation, rotation_id,
+                          issued_at, expires_at, predecessor_id):
+    await session.execute(text("""INSERT INTO api_key_authority_bindings
+        (key_id,tenant_id,network_id,scope_kind,owner_sub,generation,manifest_sha256,
+         deployment_operation,deployment_rotation_id,deployment_issued_at,deployment_expires_at,
+         deployment_predecessor_id)
+        VALUES(:key,:tenant,:network,:kind,:subject,:generation,:manifest,:operation,
+               :rotation,:issued,:expiry,:predecessor)"""),
+        dict(key=row.id, tenant=selection.tenant_id, network=selection.network_id,
+             kind=selection.scope_kind, subject=selection.subject, generation=selection.generation,
+             manifest=selection.manifest_sha256, operation=operation, rotation=rotation_id,
+             issued=issued_at, expiry=expires_at, predecessor=predecessor_id))
+
+
+def deployment_binding_expired(binding, now):
+    if binding is None or binding.get('deployment_operation') is None:
+        return False
+    expiry = binding.get('deployment_expires_at')
+    return not isinstance(expiry, datetime) or expiry.tzinfo is None or expiry <= now
+
+
 async def key_binding(session,row):
     result=await session.execute(text('''SELECT * FROM api_key_authority_bindings
         WHERE key_id=:key AND tenant_id=:tenant AND owner_sub=:subject'''),
@@ -164,8 +187,13 @@ async def key_use(session,row):
                 or row.purpose!='service' or row.scopes!=['oracles:attest']):return False
         binding=dict(tenant_id=row.tenant_id,organization_id=None,network_id='s3r.ch',
                      scope_kind='network',owner_sub=row.created_by_sub)
+    if deployment_binding_expired(binding, datetime.now(UTC)):
+        return False
     selection=configured_selection(binding)
-    try:await authorize(selection,'use',purpose=row.purpose,scopes=row.scopes or [])
+    options = {}
+    if binding.get('deployment_operation') is not None:
+        options['deployment_operation'] = binding['deployment_operation']
+    try:await authorize(selection,'use',purpose=row.purpose,scopes=row.scopes or [],**options)
     except HTTPException as error:
         if error.status_code==403:return False
         raise

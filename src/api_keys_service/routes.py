@@ -18,6 +18,7 @@ from controlplane_db.models import ApiKey
 
 from api_keys_service.account_lifecycle import require_owner_open
 from api_keys_service import authority
+from api_keys_service.deployment_credentials import is_managed_scope
 
 from api_keys_service.allowlist import (
     IR_MINT_REFUSED,
@@ -123,6 +124,8 @@ async def create_api_key(
             status_code=403,
             detail="smoke session may only mint a renter key",
         )
+    if body.purpose == "service" and is_managed_scope(body.scopes):
+        raise HTTPException(403, "These service scopes require deployment credential issuance")
     selection = None
     if authority.enabled():
         selection = await authority.authorize(
@@ -334,7 +337,10 @@ async def internal_touch(
     row = q.scalar_one_or_none()
     if row is None or row.revoked_at is not None:
         return
-    row.last_used_at = datetime.now(UTC)
+    now = datetime.now(UTC)
+    if authority.enabled() and authority.deployment_binding_expired(await authority.key_binding(session, row), now):
+        return
+    row.last_used_at = now
     await session.flush()
 
 
@@ -370,7 +376,10 @@ async def internal_validate(
     if not verified:
         return InternalValidateResponse(valid=False)
 
-    if authority.enabled() and not await authority.key_use(session,row):
+    if authority.enabled():
+        if not await authority.key_use(session,row):
+            return InternalValidateResponse(valid=False)
+    elif row.purpose == "service" and is_managed_scope(row.scopes):
         return InternalValidateResponse(valid=False)
     if row.created_by_sub:
         from jwt import InvalidTokenError
