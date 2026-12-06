@@ -52,6 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$VERSION_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           registry=${ACR_NAME:?Configure the designated release registry}
           [[ "$registry" =~ ^[a-z0-9]{5,50}$ ]]
@@ -74,7 +75,7 @@ jobs:
             [[ "$error" == "ERROR: $ref: not found" || "$error" == "$ref: not found" ||
                "$error" == "no such manifest: $ref" || "$error" == "manifest unknown" ]]
           }
-          ensure_version() {
+          ensure_ghcr_version() {
             local ref=$1 observed
             if observed=$(manifest_digest "$ref" 2>"$DOCKER_CONFIG/lookup.err"); then
               [[ "$observed" == "$DIGEST" ]]
@@ -82,8 +83,32 @@ jobs:
               skopeo copy --authfile "$DOCKER_CONFIG/config.json" --all --preserve-digests \
                 "dir:$snapshot" "docker://$ref"
             else
-              echo 'Unable to establish the registry version tag state' >&2
+              echo 'Unable to establish the GHCR version tag state' >&2
               return 1
+            fi
+          }
+          ensure_acr_version() {
+            local tags present
+            if ! tags=$(az acr repository show-tags --name "$registry" --repository api-keys-service --output json); then
+              echo 'Could not read API Keys ACR tag metadata' >&2
+              return 1
+            fi
+            present=$(jq -ers --arg version "$VERSION_TAG" '
+              if length != 1 then error("Unexpected API Keys ACR tag response") else .[0] end
+              | if type == "array" and all(.[]; type == "string") and length == (unique | length)
+                then if index($version) == null then "absent" else "present" end
+                else error("Unexpected API Keys ACR tag response")
+                end
+            ' <<< "$tags") || return 1
+            if [[ "$present" == present ]]; then
+              az acr repository show --name "$registry" --image "api-keys-service:$VERSION_TAG" |
+                jq -e --arg digest "$DIGEST" '.digest == $digest' >/dev/null || {
+                  echo 'Existing API Keys ACR version does not match the qualified manifest' >&2
+                  return 1
+                }
+            else
+              skopeo copy --authfile "$DOCKER_CONFIG/config.json" --all --preserve-digests \
+                "dir:$snapshot" "docker://$target"
             fi
           }
           input="$source"
@@ -98,9 +123,9 @@ jobs:
           skopeo copy --authfile "$DOCKER_CONFIG/config.json" --all --preserve-digests \
             "docker://$input" "dir:$snapshot"
           printf '%s  %s\n' "${DIGEST#sha256:}" "$snapshot/manifest.json" | sha256sum --check --status
-          ensure_version "$source"
+          ensure_ghcr_version "$source"
           [[ "$(manifest_digest "$source")" == "$DIGEST" ]]
-          ensure_version "$target"
+          ensure_acr_version
           [[ "$(manifest_digest "$target")" == "$DIGEST" ]]
           [[ "$(manifest_digest "$source")" == "$DIGEST" ]]
           for reference in "api-keys-service:$VERSION_TAG" "api-keys-service@$DIGEST"; do
