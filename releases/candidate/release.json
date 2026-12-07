@@ -3,10 +3,10 @@
     "api-keys-service": {
       "artifact": {
         "kind": "package",
-        "sha256": "341020aac34bfb96e3dcb0a55b6b37a6b47215c198b03a1d375254cd70c7bcfc",
-        "uri": "urn:sha256:341020aac34bfb96e3dcb0a55b6b37a6b47215c198b03a1d375254cd70c7bcfc"
+        "sha256": "a39e3ee1553169c8504611afe15bb758eb85178796c64b8bbfbfd86bb8433b87",
+        "uri": "urn:sha256:a39e3ee1553169c8504611afe15bb758eb85178796c64b8bbfbfd86bb8433b87"
       },
-      "version": "0.2.0"
+      "version": "0.2.1"
     }
   },
   "line": "0.2",
