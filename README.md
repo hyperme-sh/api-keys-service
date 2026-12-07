@@ -195,7 +195,7 @@ The script runs `tests/` and `integration/` from the checkout, from a freshly in
 
 ## Release and versioning
 
-The package version is **0.2.0**. Production publishes the qualified container image from `main` under a `vMAJOR.MINOR.PATCH` tag. Channel and publication rules are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
+The package version is **0.2.1**. Production publishes the qualified container image from `main` under a `vMAJOR.MINOR.PATCH` tag. Channel and publication rules are in [Releasing](docs/releasing.md). Compatibility checks are in [Release compatibility](docs/release-policy.md).
 
 ## License
 
