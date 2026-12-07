@@ -85,3 +85,20 @@ def test_candidate_is_bound_to_the_tested_wheel(tmp_path):
     (tmp_path / 'pyproject.toml').write_text('[project]\nversion = "0.1.2"\n')
     with pytest.raises(ValueError, match='does not match its package version'):
         exporter.release_candidate(tmp_path, metadata)
+
+
+def test_development_export_uses_the_current_wheel_without_rewriting_stable_declaration(tmp_path):
+    package = wheel(tmp_path)
+    metadata = exporter.snapshot(package.read_bytes())
+    (tmp_path / 'pyproject.toml').write_text('[project]\nversion = "0.2.0"\n')
+    candidate = tmp_path / 'releases/candidate'
+    candidate.mkdir(parents=True)
+    declaration = candidate / 'release.json'
+    previous = '{"version":"prior-wheel"}'
+    declaration.write_text(previous)
+
+    with pytest.raises(ValueError, match='differs from the tested wheel'):
+        exporter.release_candidate(tmp_path, metadata)
+    result = exporter.release_candidate(tmp_path, metadata, verify_declaration=False)
+    assert result['components']['api-keys-service']['artifact']['sha256'] == metadata['wheel_sha256']
+    assert declaration.read_text() == previous
