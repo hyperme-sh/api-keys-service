@@ -159,7 +159,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/v1/internal/validate \
 
 Mint still returns the key when `HYPERMESH_CONTROL_PLANE_URL` or `HYPERMESH_INTERNAL_TOKEN` is unset, or when Hypermesh refuses the fingerprint POST. Revoke of a key that has a fingerprint returns `502` with `Could not unpublish the API key` until every required fingerprint owner returns a 2xx acknowledgement. Redirects and errors leave the local key unrevoked. Point both variables at the Hypermesh control plane before revoking.
 
-The tree under `core/api-keys-service` is the earlier monorepo layout. Its Dockerfile copies sibling checkouts that this repository does not contain. Run the root package as shown above.
+The tree under `core/api-keys-service` preserves the earlier monorepo layout. Build and run the standalone package from the repository root.
 
 ## How Hypermesh uses it
 
