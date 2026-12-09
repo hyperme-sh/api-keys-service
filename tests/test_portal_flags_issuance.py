@@ -56,7 +56,7 @@ async def test_workload_requires_explicit_test_configuration(monkeypatch):
 @pytest.mark.asyncio
 async def test_revoke_touches_only_the_exact_existing_owned_slot(monkeypatch):
     rotation = uuid4()
-    row = SimpleNamespace(created_by_sub=portal.SUBJECT, purpose="service",
+    row = SimpleNamespace(created_by_sub=portal.SUBJECT, purpose="service", name="portal-flags-test-cache",
                           scopes=list(portal.SCOPES["cache"]), revoked_at=None)
     session = SimpleNamespace(execute=AsyncMock(return_value=Mock(scalar_one_or_none=Mock(return_value=row))),
                               flush=AsyncMock())
@@ -74,3 +74,16 @@ async def test_revoke_touches_only_the_exact_existing_owned_slot(monkeypatch):
     row.created_by_sub = str(uuid4())
     with pytest.raises(HTTPException):
         await portal.change_key(session, "cache", rotation, revoke=True)
+
+
+@pytest.mark.asyncio
+async def test_second_active_rotation_cannot_create_an_extra_slot_key(monkeypatch):
+    session = SimpleNamespace(execute=AsyncMock(return_value=Mock(scalar_one_or_none=Mock(return_value=None))),
+                              scalar=AsyncMock(return_value=uuid4()), add=Mock())
+    monkeypatch.setattr(portal.authority, "configured_selection", lambda value: value)
+    monkeypatch.setattr(portal.authority, "authorize", AsyncMock())
+    monkeypatch.setattr(portal, "require_owner_open", AsyncMock())
+    with pytest.raises(HTTPException) as conflict:
+        await portal.change_key(session, "cache", uuid4(), credential="a"*16 + "." + "b"*43)
+    assert conflict.value.status_code == 409
+    session.add.assert_not_called()

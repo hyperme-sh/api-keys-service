@@ -58,23 +58,32 @@ async def verify_workload(request: Request, authorization: str | None):
 async def change_key(session, slot, rotation, *, credential=None, revoke=False):
     key_id = slot_id(slot, rotation)
     scopes = SCOPES[slot]
+    name = f"portal-flags-test-{slot}"
     selection = authority.configured_selection({
         "tenant_id": TENANT, "organization_id": None, "network_id": "hyperme.sh",
         "scope_kind": "network", "owner_sub": SUBJECT,
     })
     await authority.authorize(selection, "manage" if revoke else "mint", purpose="service", scopes=scopes)
     await require_owner_open(session, TENANT, SUBJECT)
+    # Serialize by slot so two rotations cannot concurrently create two active keys.
+    slot_lock = uuid.uuid5(TENANT, name)
     await session.execute(text("SELECT pg_advisory_xact_lock(:key)"),
-                          {"key": int.from_bytes(key_id.bytes[:8], "big", signed=True)})
+                          {"key": int.from_bytes(slot_lock.bytes[:8], "big", signed=True)})
     result = await session.execute(select(ApiKey).where(ApiKey.tenant_id == TENANT, ApiKey.id == key_id)
                                    .with_for_update())
     row = result.scalar_one_or_none()
     if row is None:
         if credential is None:
             return {"state": "absent", "key_id": None}
+        active = await session.scalar(select(ApiKey.id).where(
+            ApiKey.tenant_id == TENANT, ApiKey.created_by_sub == SUBJECT,
+            ApiKey.name == name, ApiKey.revoked_at.is_(None),
+        ).limit(1))
+        if active is not None:
+            raise HTTPException(409, "Portal Flags TEST slot already has an active credential")
         prefix, secret = credential.split(".", 1)
         row = ApiKey(id=key_id, tenant_id=TENANT, key_prefix=prefix, secret_hash=hash_secret(secret),
-                     name=f"portal-flags-test-{slot}", scopes=list(scopes), created_by_sub=SUBJECT,
+                     name=name, scopes=list(scopes), created_by_sub=SUBJECT,
                      purpose="service", key_fingerprint=renter_key_fingerprint(credential))
         session.add(row)
         try:
@@ -85,7 +94,7 @@ async def change_key(session, slot, rotation, *, credential=None, revoke=False):
             raise
     else:
         bound = await authority.key_binding(session, row)
-        if (row.created_by_sub != SUBJECT or row.purpose != "service" or tuple(row.scopes or ()) != scopes
+        if (row.created_by_sub != SUBJECT or row.name != name or row.purpose != "service" or tuple(row.scopes or ()) != scopes
                 or not bound or bound["network_id"] != "hyperme.sh" or bound["scope_kind"] != "network"
                 or bound["organization_id"] is not None or bound.get("deployment_operation") is not None):
             raise HTTPException(409, "Portal Flags TEST credential ownership differs")
