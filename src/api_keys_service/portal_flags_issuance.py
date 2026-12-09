@@ -77,8 +77,12 @@ async def change_key(session, slot, rotation, *, credential=None, revoke=False):
                      name=f"portal-flags-test-{slot}", scopes=list(scopes), created_by_sub=SUBJECT,
                      purpose="service", key_fingerprint=renter_key_fingerprint(credential))
         session.add(row)
-        await session.flush()
-        await authority.bind(session, row, selection)
+        try:
+            await session.flush()
+            await authority.bind(session, row, selection)
+        except Exception:
+            await session.rollback()
+            raise
     else:
         bound = await authority.key_binding(session, row)
         if (row.created_by_sub != SUBJECT or row.purpose != "service" or tuple(row.scopes or ()) != scopes

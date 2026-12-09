@@ -11,9 +11,9 @@ from api_keys_service.squad_issuance import require_deployment_claims
 
 
 def test_two_fixed_scopes_are_separate():
-    rotation = uuid4()
+    rotation = UUID("e360eee0-2c88-46c1-b153-053f50740fa9")
     assert portal.slot_id("cache", rotation) != portal.slot_id("outbox", rotation)
-    assert portal.slot_id("cache", rotation) == portal.slot_id("cache", rotation)
+    assert portal.slot_id("cache", rotation) == UUID("bb379835-9636-5184-8b70-781f028cfa76")
     for slot, value in (("contacts", rotation), ("cache", UUID(int=0))):
         with pytest.raises(HTTPException):
             portal.slot_id(slot, value)
