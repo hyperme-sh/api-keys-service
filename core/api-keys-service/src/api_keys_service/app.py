@@ -27,8 +27,10 @@ def create_app() -> FastAPI:
         maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
         configure_session_maker(maker)
         app.state.async_engine = engine
-        yield
-        await engine.dispose()
+        try:
+            yield
+        finally:
+            await engine.dispose()
 
     app = FastAPI(
         lifespan=lifespan,
