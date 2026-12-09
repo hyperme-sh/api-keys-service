@@ -72,14 +72,14 @@ uv pip install --no-build --no-config --python "$scratch/venv/bin/python" --no-d
 
 python3 scripts/verify-test-results.py "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml"
 
-# Record the tested build independently of the last stable release declaration.
+# Record the version and whole-wheel digest of the tested build.
 tested_wheels=("$scratch"/dist/*.whl)
 [[ ${#tested_wheels[@]} -eq 1 ]]
-python3 scripts/export_release_candidate.py --development < "${tested_wheels[0]}" > "$scratch/release.json"
+python3 scripts/inspect_tested_wheel.py < "${tested_wheels[0]}" > "$scratch/wheel-evidence.json"
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   {
-    printf '### Release candidate\n\n```json\n'
-    cat "$scratch/release.json"
+    printf '### Tested wheel\n\n```json\n'
+    cat "$scratch/wheel-evidence.json"
     printf '```\n\n'
   } | tee -a "$GITHUB_STEP_SUMMARY"
 fi
@@ -92,7 +92,7 @@ fi
 
 if [[ -n "${PREPARATION_EVIDENCE_DIR:-}" ]]; then
   mkdir -p "$PREPARATION_EVIDENCE_DIR"
-  cp "$scratch/release.json" "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml" "$PREPARATION_EVIDENCE_DIR/"
+  cp "$scratch/wheel-evidence.json" "$scratch/source.xml" "$scratch/wheel.xml" "$scratch/sdist.xml" "$PREPARATION_EVIDENCE_DIR/"
 fi
 
 if [[ -n "${TEST_EVIDENCE_DIR:-}" ]]; then

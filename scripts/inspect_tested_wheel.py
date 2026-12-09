@@ -1,5 +1,4 @@
 """Verify the API Keys candidate version and the digest of its tested wheel."""
-import argparse
 import email.parser
 import hashlib
 import io
@@ -35,43 +34,16 @@ def snapshot(raw):
     return {'version': ver, 'wheel_sha256': hashlib.sha256(raw).hexdigest()}
 
 
-def release_candidate(root, metadata, *, verify_declaration=True):
-    """Bind the release declaration to the tested wheel and its source version."""
+def wheel_evidence(root, metadata):
+    """Bind whole-wheel verification evidence to the source package version."""
     project = tomllib.loads((root / 'pyproject.toml').read_text())['project']
     version = metadata['version']
     if version != project['version']:
         raise ValueError('Wheel version does not match its package version')
 
-    wheel_sha256 = metadata['wheel_sha256']
-    manifest = {
-        'schema_version': 1,
-        'line': version.rsplit('.', 1)[0],
-        'components': {
-            'api-keys-service': {
-                'version': version,
-                'artifact': {
-                    'kind': 'package',
-                    'uri': f'urn:sha256:{wheel_sha256}',
-                    'sha256': wheel_sha256,
-                },
-            },
-        },
-    }
-
-    declaration = root / 'releases/candidate/release.json'
-    if verify_declaration and json.loads(declaration.read_text()) != manifest:
-        raise ValueError('Committed release declaration differs from the tested wheel')
-
-    return manifest
+    return metadata
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--development", action="store_true",
-                        help="Export the tested development wheel without requiring a stable declaration")
-    arguments = parser.parse_args()
-    manifest = release_candidate(
-        Path(__file__).resolve().parents[1], snapshot(sys.stdin.buffer.read()),
-        verify_declaration=not arguments.development,
-    )
-    print(json.dumps(manifest, indent=2, sort_keys=True))
+    evidence = wheel_evidence(Path(__file__).resolve().parents[1], snapshot(sys.stdin.buffer.read()))
+    print(json.dumps(evidence, indent=2, sort_keys=True))
