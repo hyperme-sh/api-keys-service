@@ -15,8 +15,8 @@ from api_keys_service.fingerprint import (
 
 
 def test_fingerprint_is_stable_hex_of_full_key():
-    assert renter_key_fingerprint("pk_test.renter-key") == renter_key_fingerprint(
-        "pk_test.renter-key"
+    assert renter_key_fingerprint("pk_test.renter-key") == (
+        "392a29681371995f321583259e5da02a88ad962dc1ed2667712a43b26c8cc8f5"
     )
     assert renter_key_fingerprint("pk_test.renter-key") != renter_key_fingerprint(
         "pk_test.other"
