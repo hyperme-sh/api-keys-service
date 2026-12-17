@@ -67,7 +67,7 @@ Account closure, when `ACCOUNT_CLOSURE_ENFORCEMENT_ENABLED=true`, serializes min
 
 Install Python 3.13 and [uv](https://docs.astral.sh/uv/) 0.11.26. Direct dependencies, pinned in `pyproject.toml` and `uv.lock`, are `controlplane-api` 0.23.0, `auth-service` 0.2.0, `controlplane-core` 0.1.0, `controlplane-db` 0.1.0, `controlplane-events` 0.1.0, `controlplane-identity` 0.15.0, and `bcrypt` 5.0.0. The lock also pulls `controlplane-tenancy` 0.14.0 and `operator-ban-store` 0.1.0 (from `user-service`). `uv sync --frozen` needs read access to those `hyperme-sh` repositories.
 
-Start PostgreSQL 16 and apply the `controlplane-db` migrations. The URL below matches the `controlplane-api` development default; use a different password on any shared machine.
+Start PostgreSQL 17.12 and apply the `controlplane-db` migrations. The URL below matches the `controlplane-api` development default; use a different password on any shared machine.
 
 ```sh
 docker run --detach --name api-keys-pg \
@@ -75,7 +75,7 @@ docker run --detach --name api-keys-pg \
   --env POSTGRES_USER=controlplane \
   --env POSTGRES_PASSWORD=controlplane123 \
   --env POSTGRES_DB=controlplane \
-  postgres:16-alpine
+  postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
 until docker exec api-keys-pg pg_isready -U controlplane; do sleep 1; done
 
 uv sync --frozen
@@ -189,7 +189,7 @@ uv sync --frozen
 bash scripts/check-package.sh
 ```
 
-The script runs `tests/` and `integration/` from the checkout, from a freshly installed wheel, and from a wheel rebuilt from the sdist. The wheel must match the runtime source, the `Apache-2.0` SPDX metadata, and the `LICENSE` text. Integration tests need Docker: each session starts PostgreSQL 16 on a loopback port, applies the pinned `controlplane-db` migrations, and removes the container and its volumes on exit. Those tests cover subject-bound membership (a changed email keeps a bound subject's grants; an unbound, missing, or inactive subject, and a group from another tenant, do not) and account closure (mint and close stay serialized, mutation uses a separate credential, and a purge removes only that subject in that tenant).
+The script runs `tests/` and `integration/` from the checkout, from a freshly installed wheel, and from a wheel rebuilt from the sdist. The wheel must match the runtime source, the `Apache-2.0` SPDX metadata, and the `LICENSE` text. Integration tests need Docker: each session starts PostgreSQL 17.12 on a loopback port, applies the pinned `controlplane-db` migrations, and removes the container and its volumes on exit. Those tests cover subject-bound membership (a changed email keeps a bound subject's grants; an unbound, missing, or inactive subject, and a group from another tenant, do not) and account closure (mint and close stay serialized, mutation uses a separate credential, and a purge removes only that subject in that tenant).
 
 `bash scripts/check-package.sh --fixtures` runs the same three consumers from the wheels in `tests_artifacts/dependencies`, with no Git credentials. Pull requests use that lane. Pushes to `main` run `scripts/check-package.sh` with repository-scoped read tokens. See [Releasing](docs/releasing.md) for what those workflows keep.
 
