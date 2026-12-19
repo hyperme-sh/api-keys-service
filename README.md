@@ -287,8 +287,8 @@ source/wheel unit validation stays in CI. Both existing CI image build paths
 inspect every final-image layer for retained owner bundles and builder inputs,
 including files hidden by a later deletion. The temporary image tar is removed
 within the job and is not uploaded. This targeted check does not claim a general
-secret or dependency-license audit. GHCR moving TEST publication and runtime
-authorization are unchanged. No new collection or provisioning is enabled.
+secret or dependency-license audit. GHCR `:latest` and `sha-<revision>` publication
+and runtime authorization are unchanged. No new collection or provisioning is enabled.
 
 ## Verify an Azure runtime release
 
@@ -307,15 +307,21 @@ gh attestation verify runtime-release-manifest.json --repo hyperme-sh/api-keys-s
 ```
 
 Confirm that the manifest's `test_run_id` names a successful `package.yml`
-run for `source_sha`. For an authorized promotion, use
-`docker buildx imagetools inspect IMAGE:prod --format '{{printf "%s" .Manifest.Digest}}'`
-or the selected minor tag and repeat for `latest` in both registries. Each
-result must equal the signed manifest's `digest` for the promoted version.
-Deploy and pull using the selected tag.
+run for `source_sha`. For an authorized promotion, inspect the published
+`vX.Y.Z` tag (and `:latest` on GHCR when applicable) in each registry:
+
+```sh
+docker buildx imagetools inspect ghcr.io/hyperme-sh/api-keys-service/runtime:vX.Y.Z \
+  --format '{{printf "%s" .Manifest.Digest}}'
+```
+
+Each result must equal the signed manifest's `digest` for the promoted version.
+Deploy and pull using the selected version tag.
 
 ## Container image selection
 
-Container builds and CI select images by version or channel tag. CI checks
+Container builds and CI select images by semver tag (or an explicit third-party
+version). CI checks
 Dockerfiles, Compose files, and workflow image declarations for digest selectors.
 A resolved digest may be recorded as provenance.
 
