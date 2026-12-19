@@ -79,11 +79,11 @@ jobs:
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
           docker pull "$repo@$digest"
           test "$(docker image inspect "$source" --format '{{.Id}}')" = "$(docker image inspect "$repo@$digest" --format '{{.Id}}')"
-          # An older rerun can qualify its binary without rolling TEST back.
+          # An older rerun can qualify its binary without rolling latest back.
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$main_sha" == "$GITHUB_SHA" ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$repo:test" "$repo@$digest"
-            test "$(docker buildx imagetools inspect "$repo:test" --format '{{printf "%s" .Manifest.Digest}}')" = "$digest"
+            docker buildx imagetools create --prefer-index=false --tag "$repo:latest" "$repo@$digest"
+            test "$(docker buildx imagetools inspect "$repo:latest" --format '{{printf "%s" .Manifest.Digest}}')" = "$digest"
           fi
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Recover interrupted job-owned runtime fixture
