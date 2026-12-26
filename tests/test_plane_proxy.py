@@ -1,11 +1,10 @@
-from importlib.metadata import requires
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
 import httpx
 import pytest
 
-from api_keys_service.app import create_app
+from api_keys_service.plane_proxy import create_app
 
 
 @pytest.fixture
@@ -69,6 +68,21 @@ def test_no_redirect_or_sensitive_diagnostics(proxy,status,expected):
     assert response.status_code == expected and "sensitive" not in response.text and "location" not in response.headers
 
 
-def test_runtime_dependencies_have_no_database_driver():
-    for dependency in requires("api-keys-service"):
-        assert not dependency.lower().startswith(("sqlalchemy","psycopg","asyncpg","controlplane-db"))
+def test_proxy_entrypoint_skips_sql_configuration(monkeypatch):
+    import subprocess
+    import sys
+    import os
+
+    environment = dict(os.environ, API_KEYS_PLANE_PROXY_ONLY="1", PLANE_SERVICE_URL="http://plane:8000")
+    environment.pop("DATABASE_URL", None)
+    subprocess.run([sys.executable, "-I", "-c", """
+import sys
+from unittest.mock import patch
+from api_keys_service.main import main
+with patch("uvicorn.run") as run:
+    main()
+    assert run.call_args.args[0] == "api_keys_service.plane_proxy:app"
+from api_keys_service.plane_proxy import app
+assert "/api/v1/api-keys" in app.openapi()["paths"]
+assert not {"api_keys_service.database", "sqlalchemy", "asyncpg", "psycopg"} & sys.modules.keys()
+"""], env=environment, check=True, timeout=30)

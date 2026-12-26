@@ -1,9 +1,53 @@
-# Historical monorepo metadata only. Build the standalone package at the repository root.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [project]
 name = "api-keys-service"
 version = "0.2.1"
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "controlplane-api",
+    "auth-service",
+    "controlplane-core",
+    "controlplane-db",
+    "controlplane-events",
+    "bcrypt>=4.2.0",
+]
 
-[tool.uv]
-package = false
+[dependency-groups]
+dev = [
+    "asgi-lifespan>=2.1.0",
+    "httpx>=0.28.0",
+    "spanopticon-tests",
+    "pytest>=8.4.0",
+    "pytest-asyncio>=1.2.0",
+    "respx>=0.22.0",
+]
+
+[tool.uv.sources]
+controlplane-api = { workspace = true }
+auth-service = { workspace = true }
+controlplane-core = { workspace = true }
+controlplane-db = { workspace = true }
+controlplane-events = { workspace = true }
+spanopticon-tests = { workspace = true }
+
+[tool.hatch.build.targets.wheel]
+only-include = ["src/api_keys_service"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/api_keys_service"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = [
+    "src",
+    "../lib/controlplane-core/src",
+    "../lib/controlplane-db/src",
+    "../events/src",
+    "../auth-service/src",
+    "../tests/src",
+]
+testpaths = ["tests"]

@@ -1,91 +1,76 @@
-"""Compatibility transport for Plane's organization key API."""
-from importlib.metadata import version
-import os
-from urllib.parse import urlsplit
-from uuid import UUID
+from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException, Request, Response
-import httpx
+from contextlib import asynccontextmanager
 
+from fastapi import FastAPI, status
+from fastapi.responses import JSONResponse
 
-def origin():
-    url = os.environ.get("PLANE_SERVICE_URL", "").rstrip("/")
-    try:
-        parts = urlsplit(url)
-        if (parts.hostname and not parts.path and not parts.query and not parts.fragment
-                and parts.username is None and parts.password is None
-                and (parts.scheme == "https" or url == "http://plane:8000")):
-            return url
-    except ValueError:
-        raise HTTPException(503, "Plane origin unavailable") from None
-    raise HTTPException(503, "Plane origin unavailable")
+from controlplane_api.exceptions import ForbiddenException, UnauthorizedException
+from controlplane_api.logging import configure_logging
+from controlplane_api.config import settings
+from api.infrastructure.persistence.db_session import configure_session_maker
+from controlplane_api.service_cors import add_optional_service_cors
+from controlplane_api.health import router as health_router
+from controlplane_api.version import router as version_router
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-
-async def forward(request, path, *, internal=False):
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    required = "X-Internal-Token" if internal else "Authorization"
-    for name in (required, "X-Tenant-ID", "Idempotency-Key"):
-        values = request.headers.getlist(name)
-        if len(values) > 1:
-            raise HTTPException(400, "Ambiguous request")
-        if values:
-            headers[name] = values[0]
-    if not headers.get(required):
-        raise HTTPException(401, "Credential required")
-    body = bytearray()
-    async for chunk in request.stream():
-        if len(body) + len(chunk) > 65536:
-            raise HTTPException(413, "Request too large")
-        body.extend(chunk)
-    try:
-        async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=10,
-                                     transport=getattr(request.app.state, "transport", None)) as client:
-            result = await client.request(request.method, httpx.URL(origin()).copy_with(path="/api/v1/" + path),
-                                          headers=headers, content=bytes(body))
-    except (httpx.HTTPError, httpx.InvalidURL):
-        raise HTTPException(503, "Plane unavailable") from None
-    if 300 <= result.status_code < 400:
-        raise HTTPException(502, "Unexpected Plane redirect")
-    # Never echo validation input or diagnostics that might contain a key.
-    if result.status_code >= 400:
-        raise HTTPException(result.status_code, "Plane refused key request")
-    if result.status_code != 204 and result.headers.get("content-type", "").split(";")[0] != "application/json":
-        raise HTTPException(502, "Unexpected Plane response")
-    return Response(content=result.content, status_code=result.status_code, media_type="application/json",
-                    headers={"Cache-Control": "no-store"})
+from api_keys_service.middleware import ApiKeysDbMiddleware
+from api_keys_service.authority import verify_runtime
+from api_keys_service.database import runtime_engine
+from api_keys_service.deployment_credentials import router as deployment_credentials_router
+from api_keys_service.oracles_issuance import router as oracles_issuance_router
+from api_keys_service.routes import router as api_keys_router
+from api_keys_service.squad_issuance import router as squad_issuance_router
 
 
-def create_app():
-    app = FastAPI(title="API keys compatibility proxy", redirect_slashes=False)
+def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        configure_logging()
+        engine = runtime_engine(settings.database_url)
+        try:
+            await verify_runtime(engine)
+            maker = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+            configure_session_maker(maker)
+            app.state.async_engine = engine
+            yield
+        finally:
+            await engine.dispose()
 
-    @app.get("/api/v1/health/")
-    def health():
-        origin()
-        return {"status":"Ok"}
+    app = FastAPI(
+        lifespan=lifespan,
+        title="spanopticon API Keys Service",
+        description="Tenant-scoped API keys for integrations.",
+        version="0.1.0",
+    )
 
-    @app.get("/version")
-    def identity():
-        return {"version":version("api-keys-service"), "git_sha":os.getenv("GIT_SHA"),
-                "built_at":os.getenv("BUILT_AT"), "service":os.getenv("SERVICE_NAME","api-keys-service")}
+    @app.exception_handler(UnauthorizedException)
+    async def _unauthorized(_, ex: UnauthorizedException) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            content={"error": ex.message},
+        )
 
-    @app.get("/api/v1/api-keys")
-    @app.post("/api/v1/api-keys")
-    async def collection(request: Request):
-        return await forward(request, "api-keys")
+    @app.exception_handler(ForbiddenException)
+    async def _forbidden(_, ex: ForbiddenException) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"error": ex.message},
+        )
 
-    @app.patch("/api/v1/api-keys/{key_id}")
-    @app.delete("/api/v1/api-keys/{key_id}")
-    async def item(request: Request, key_id: UUID):
-        return await forward(request, f"api-keys/{key_id}")
+    app.add_middleware(ApiKeysDbMiddleware)
+    app.include_router(health_router, prefix="/api/v1")
+    app.include_router(version_router)
+    app.include_router(api_keys_router, prefix="/api/v1")
+    app.include_router(squad_issuance_router, prefix="/api/v1")
+    app.include_router(deployment_credentials_router, prefix="/api/v1")
+    app.include_router(oracles_issuance_router, prefix="/api/v1")
+    from api_keys_service.account_lifecycle import router as lifecycle_router
+    app.include_router(lifecycle_router, prefix="/api/v1")
+    add_optional_service_cors(app, env_var="API_KEYS_SERVICE_CORS_ORIGINS")
+    from controlplane_api.metrics import install_http_metrics
 
-    @app.post("/api/v1/internal/validate")
-    async def validate(request: Request):
-        return await forward(request, "internal/validate", internal=True)
-
-    @app.post("/api/v1/internal/touch")
-    async def touch(request: Request):
-        return await forward(request, "internal/touch", internal=True)
-
+    install_http_metrics(app)
     return app
 
 
