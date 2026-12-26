@@ -7,30 +7,31 @@ case "${1:-}" in
   *) echo 'Usage: bash scripts/check-package.sh [--fixtures]' >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then echo 'Unexpected arguments' >&2; exit 2; fi
-uv sync --frozen --python 3.13
+uv sync --frozen --python 3.13 --no-build --no-install-project
+uv pip install --no-deps --editable .
 .venv/bin/python scripts/verify_preparation_environment.py "$PWD"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 test_paths=(tests)
-uv run --frozen pytest "${test_paths[@]}" --junitxml="$scratch/source.xml"
+uv run --frozen --no-sync pytest "${test_paths[@]}" --junitxml="$scratch/source.xml"
 .venv/bin/python -m pytest -q tests_tools
 uv build --out-dir "$scratch/dist"
-uv run --frozen python scripts/verify_wheel.py "$scratch/dist"
+uv run --frozen --no-sync python scripts/verify_wheel.py "$scratch/dist"
 uv export --frozen --no-emit-project --format requirements-txt --output-file "$scratch/requirements.txt" >/dev/null
 uv venv --python 3.13 "$scratch/venv"
-uv pip sync --python "$scratch/venv/bin/python" "$scratch/requirements.txt"
-uv pip install --python "$scratch/venv/bin/python" --no-deps "$scratch"/dist/*.whl
+uv pip sync --no-build --python "$scratch/venv/bin/python" "$scratch/requirements.txt"
+uv pip install --no-build --python "$scratch/venv/bin/python" --no-deps "$scratch"/dist/*.whl
 cp -R tests uv.lock "$scratch/"
 (cd "$scratch" && "$scratch/venv/bin/python" -I -m pytest -c /dev/null -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function "${test_paths[@]}" --junitxml="$scratch/wheel.xml")
 # Rebuild from the sdist; a checkout must not supply omitted package files.
-uv run --frozen python - "$scratch" <<'PY'
+uv run --frozen --no-sync python - "$scratch" <<'PY'
 import pathlib, sys, tarfile
 root = pathlib.Path(sys.argv[1])
 with tarfile.open(next((root / 'dist').glob('*.tar.gz'))) as archive:
     archive.extractall(root / 'sdist', filter='data')
 PY
 uv build --wheel "$scratch"/sdist/* --out-dir "$scratch/rebuilt"
-uv run --frozen python scripts/verify_wheel.py "$scratch/rebuilt"
+uv run --frozen --no-sync python scripts/verify_wheel.py "$scratch/rebuilt"
 uv pip install --no-build --no-config --python "$scratch/venv/bin/python" --no-deps --reinstall "$scratch"/rebuilt/*.whl
 (cd "$scratch" && "$scratch/venv/bin/python" -I -m pytest -c /dev/null -o asyncio_mode=auto -o asyncio_default_fixture_loop_scope=function "${test_paths[@]}" --junitxml="$scratch/sdist.xml")
 

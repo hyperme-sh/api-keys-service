@@ -115,9 +115,9 @@ def _qualify(image, ownership):
         call(["docker", "run", "--network", "none", "--name", prefix+"-app",
               "--label", "api-keys.qualifier.owner="+prefix, "--read-only",
               "--entrypoint", "python", binary, "-I", "-c",
-              "from importlib.util import find_spec; from api_keys_service.app import app; "
+              ("from importlib.util import find_spec; from api_keys_service.app import app; "
               "assert all(find_spec(name) is None for name in ('asyncpg','psycopg','sqlalchemy')); "
-              "assert '/api/v1/api-keys' in app.openapi()['paths']"])
+              "assert '/api/v1/api-keys' in app.openapi()['paths']")])
     finally:
         cleanup(prefix)
         if ownership is not None:

@@ -24,8 +24,8 @@ def proxy(monkeypatch):
 
 
 @pytest.mark.parametrize("method,path", [
-    ("POST","api-keys"), ("GET","api-keys"), ("PATCH",f"api-keys/{uuid4()}"),
-    ("DELETE",f"api-keys/{uuid4()}"), ("POST","internal/validate"), ("POST","internal/touch")
+    ("POST","api-keys"), ("GET","api-keys"), ("PATCH","api-keys/00000000-0000-4000-8000-000000000001"),
+    ("DELETE","api-keys/00000000-0000-4000-8000-000000000001"), ("POST","internal/validate"), ("POST","internal/touch")
 ])
 def test_exact_plane_contract(proxy, method, path):
     client, calls = proxy

@@ -17,7 +17,7 @@ def origin():
                 and (parts.scheme == "https" or url == "http://plane:8000")):
             return url
     except ValueError:
-        pass
+        raise HTTPException(503, "Plane origin unavailable") from None
     raise HTTPException(503, "Plane origin unavailable")
 
 
@@ -40,7 +40,7 @@ async def forward(request, path, *, internal=False):
     try:
         async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=10,
                                      transport=getattr(request.app.state, "transport", None)) as client:
-            result = await client.request(request.method, origin() + "/api/v1/" + path,
+            result = await client.request(request.method, httpx.URL(origin()).copy_with(path="/api/v1/" + path),
                                           headers=headers, content=bytes(body))
     except (httpx.HTTPError, httpx.InvalidURL):
         raise HTTPException(503, "Plane unavailable") from None
