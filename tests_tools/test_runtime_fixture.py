@@ -35,7 +35,7 @@ def test_refuses_noncanonical_inspected_image_before_fixture_creation():
         call.assert_called_once_with(['docker', 'image', 'inspect', '--', 'candidate'])
 
 
-def test_failed_start_cleans_only_random_owned_postgres():
+def test_failed_start_cleans_only_random_owned_proxy():
     calls=[]
     image={'Id':'sha256:'+'a'*64,'Config':{'User':'65532:65532','Labels':{
         'org.opencontainers.image.source':'https://github.com/hyperme-sh/api-keys-service',
@@ -49,7 +49,7 @@ def test_failed_start_cleans_only_random_owned_postgres():
     with patch.object(m,'call',side_effect=execute):
         with pytest.raises(RuntimeError):m.qualify('candidate')
     start=next(a for a in calls if 'run' in a);name=start[start.index('--name')+1]
-    assert name.startswith('api-keys-runtime-') and name.endswith('-postgres')
+    assert name.startswith('api-keys-runtime-') and name.endswith('-app')
     assert start[start.index('--network')+1]=='none'
     assert '--publish' not in start and '--privileged' not in start
     assert ['docker','rm','--force','--volumes',name] in calls
@@ -80,9 +80,7 @@ def call(args,**kwargs):
     if 'ps' in args:return 'owned'
     return ''
 try:
-    with (patch.object(m, 'call', side_effect=call),
-          patch.object(m.subprocess, 'run', return_value=SimpleNamespace(returncode=0)),
-          patch.object(m, 'schema_checkout', return_value=nullcontext(Path('/fixture-schema')))):
+    with patch.object(m, 'call', side_effect=call):
         m.qualify('local',Path(sys.argv[2]))
 finally:
     print(json.dumps(calls))
@@ -92,12 +90,11 @@ finally:
                           text=True,capture_output=True,timeout=10)
     assert result.returncode==143
     calls=json.loads(result.stdout)
-    bootstrap = next(args for args in calls if 'run' in args and args[args.index('--name')+1].endswith('-bootstrap'))
     app = next(args for args in calls if 'run' in args and args[args.index('--name')+1].endswith('-app'))
-    assert 'type=bind,src=/fixture-schema,dst=/db-schema,readonly' in bootstrap
+    assert '--read-only' in app
     assert not any('/db-schema' in arg for arg in app)
     removed=[args[-1] for args in calls if args[:4]==['docker','rm','--force','--volumes']]
-    assert len(removed)==3 and len({name.rsplit('-',1)[0] for name in removed})==1
+    assert len(removed)==1 and len({name.rsplit('-',1)[0] for name in removed})==1
     assert not record.exists()
 
 
@@ -114,7 +111,7 @@ def test_cleanup_attempts_every_owned_container_after_one_removal_fails():
     with patch.object(m,'call',side_effect=call):
         with pytest.raises(RuntimeError,match='cleanup incomplete'):m.cleanup(prefix)
     assert [args[-1] for args in calls if 'rm' in args]==[
-        prefix+'-app',prefix+'-bootstrap',prefix+'-postgres']
+        prefix+'-app']
 
 
 def test_recovery_rejects_arbitrary_owner_before_docker():

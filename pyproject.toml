@@ -9,29 +9,23 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
-    "controlplane-api @ git+https://github.com/hyperme-sh/controlplane-api.git@v0.23.0",
-    "auth-service @ git+https://github.com/hyperme-sh/auth-service.git@v0.2.5",
-    "controlplane-core @ git+https://github.com/hyperme-sh/controlplane-core.git@v0.1.2",
-    "controlplane-db @ git+https://github.com/hyperme-sh/controlplane-db.git@v0.1.0",
-    "controlplane-events @ git+https://github.com/hyperme-sh/controlplane-events.git@v0.1.2",
-    "bcrypt>=5.1.0",
-    "controlplane-identity @ git+https://github.com/hyperme-sh/controlplane-identity.git@v0.15.0",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "uvicorn>=0.30",
 ]
 
 [dependency-groups]
 dev = [
-    "asgi-lifespan>=2.1.0",
-    "httpx>=0.29.0",
     "pytest>=8.4.0",
     "pytest-asyncio>=1.5.0",
-    "respx>=0.22.0",
+    "packaging>=24",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/api_keys_service"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/LICENSE", "/tests_artifacts", "/tests_tools", "/src", "/tests", "/integration", "/scripts", "/pyproject.toml", "/uv.lock", "/README.md"]
+include = ["/LICENSE", "/tests_tools", "/src", "/tests", "/scripts", "/pyproject.toml", "/uv.lock", "/README.md"]
 
 [tool.hatch.metadata]
 allow-direct-references = true
