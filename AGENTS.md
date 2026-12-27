@@ -6,4 +6,4 @@ Standing engineering, deployment, tagging, and AI workflow rules live in [FyberL
 
 Read `README.md`. Preserve tenant, subject, and key-purpose authorization boundaries, smoke-session restrictions, and fail-closed revocation. Run `bash scripts/check-package.sh` with read access to pinned dependencies. Do not exercise live key/provider operations.
 
-This service publishes container images to GHCR (`runtime`). Main-merge CI qualifies and pushes immutable `sha-<revision>` tags; it updates `:latest` only when the build still matches `main`. Version tags (`vX.Y.Z`) and Azure registry mirroring use the workflows documented in `README.md` and `docs/releasing.md`.
+See README.md for automatic version publication.
