@@ -1,5 +1,7 @@
 # API keys service
 
+For TEST organization keys see the [Plane proxy](docs/features/api-keys.md). The remaining sections describe the existing full service.
+
 `api-keys-service` creates, lists, renames, and revokes tenant-scoped API keys for the Hypermesh control plane. A key is a `prefix.secret` string. The service stores a bcrypt hash of the secret and a SHA-256 fingerprint of the full key, and it is the process the control-plane edge and the Hypermesh gateway call when a request presents an API key. The runtime package is `src/api_keys_service`. Build an app with `api_keys_service.app.create_app`.
 
 ## Why
