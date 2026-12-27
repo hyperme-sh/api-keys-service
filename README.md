@@ -289,36 +289,16 @@ source/wheel unit validation stays in CI. Both existing CI image build paths
 inspect every final-image layer for retained owner bundles and builder inputs,
 including files hidden by a later deletion. The temporary image tar is removed
 within the job and is not uploaded. This targeted check does not claim a general
-secret or dependency-license audit. GHCR `:latest` and `sha-<revision>` publication
-and runtime authorization are unchanged. No new collection or provisioning is enabled.
+secret or dependency-license audit. Runtime authorization is unchanged. No new collection or provisioning is enabled.
 
-## Verify an Azure runtime release
+## Automatic image publication
 
-The main-only **Publish the qualified runtime version to Azure** workflow
-publishes the qualified image under the authorized `vX.Y.Z` in the release
-registry. Supply the successful main `package.yml` run that qualified the version.
-The publisher records the attested manifest in its successful run summary.
-
-Decode the base64 value labeled `ACR manifest base64` in that summary:
-
-```sh
-printf '%s' "$MANIFEST_BASE64" | base64 -d > runtime-release-manifest.json
-gh attestation verify runtime-release-manifest.json --repo hyperme-sh/api-keys-service \
-  --signer-workflow hyperme-sh/api-keys-service/.github/workflows/publish-azure-runtime.yml \
-  --source-ref refs/heads/main
-```
-
-Confirm that the manifest's `test_run_id` names a successful `package.yml`
-run for `source_sha`. For an authorized promotion, inspect the published
-`vX.Y.Z` tag (and `:latest` on GHCR when applicable) in each registry:
-
-```sh
-docker buildx imagetools inspect ghcr.io/hyperme-sh/api-keys-service/runtime:vX.Y.Z \
-  --format '{{printf "%s" .Manifest.Digest}}'
-```
-
-Each result must equal the signed manifest's `digest` for the promoted version.
-Deploy and pull using the selected version tag.
+Each push to `main` builds the runtime and allocates the next Git patch tag
+on the major.minor line declared in `pyproject.toml`. CI publishes that version
+to `ghcr.io/hyperme-sh/api-keys-service/runtime` and `acrfybereus2cg47.azurecr.io/api-keys-service`. Only the current main revision advances `latest`.
+Retries reuse the Git tag and copy a missing version from the other registry.
+Registry write failures fail the run. Publication never depends on matching
+image digests. Infra polls for TEST updates and manages production separately.
 
 ## Container image selection
 
