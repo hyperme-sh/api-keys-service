@@ -331,3 +331,6 @@ the binding is enabled. The non-expiring Contacts issuer is retired with this
 cutover.
 
 The Squad roster operation excludes the separate TEST signup grant.
+
+Package versions use `MAJOR.MINOR.PATCH`. A PR may change the major or minor.
+Main allocates the next patch automatically.
