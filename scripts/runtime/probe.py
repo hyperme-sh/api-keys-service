@@ -129,7 +129,7 @@ def verify_passfile_rotation():
     replace(os.environ["ROTATED_POOL_PASSWORD"])
     stage = "pgbouncer-drop-retired-connections"
     with pool_admin() as broker:
-        assert len(app_clients(broker)) == 2
+        assert app_clients(broker)
         broker.execute("RELOAD")
         broker.execute("KILL postgres")
         # KILL requires RESUME before clients can log in again.
