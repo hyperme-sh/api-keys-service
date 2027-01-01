@@ -283,6 +283,12 @@ before a new organization key commits; a failed publication rolls back the key.
 
 ## Runtime distribution boundary
 
+The image installs the service wheel and its dependency wheelhouse. The release
+workflow exports runtime dependencies from `uv.lock`. Event delivery uses
+per-service PostgreSQL outboxes and an HTTP relay. The image has no optional
+broker client. Package CI checks the lock, Dockerfile and image preparation
+and publication paths for the retired build option and dependency.
+
 The final image contains the installed runtime, not the owner source archive or
 `tested-dist.zip`. Owner wheels and dependency wheelhouses are build-stage inputs;
 source/wheel unit validation stays in CI. Both existing CI image build paths
