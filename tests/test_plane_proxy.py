@@ -86,3 +86,18 @@ from api_keys_service.plane_proxy import app
 assert "/api/v1/api-keys" in app.openapi()["paths"]
 assert not {"api_keys_service.database", "sqlalchemy", "asyncpg", "psycopg"} & sys.modules.keys()
 """], env=environment, check=True, timeout=30)
+
+
+@pytest.mark.parametrize("operation", ["account-status", "owner-inventory", "close-owner", "purge-owner"])
+def test_closure_only_forwards_coordinator_credential(proxy, operation):
+    client, calls = proxy
+    path = "/api/v1/api-keys/internal/" + operation
+    headers = {"Authorization": "Bearer session", "X-Internal-Token": "gateway"}
+    assert client.post(path, headers=headers).status_code == 401
+    token = "X-Account-Lifecycle-Token"
+    assert client.post(path, headers=[(token, "a"), (token, "b")]).status_code == 400
+    response = client.post(path, headers={**headers, token: "coordinator"}, json={"subject": "owner"})
+    assert response.status_code == 201
+    request, = calls
+    assert request.url.path == path and request.headers[token] == "coordinator"
+    assert not any(name in request.headers for name in headers)

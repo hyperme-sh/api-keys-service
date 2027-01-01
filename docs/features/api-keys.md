@@ -20,3 +20,9 @@ Plane must be deployed first. Keep the default full service for deployments
 that issue deployment, Squad or oracle credentials, process account closures
 or grant statement scopes. Those operations still need Plane owner contracts
 before completing #105. The TEST proxy has no database fallback.
+
+Plane #286 adds the account coordinator operations. Under
+`/api/v1/api-keys/internal/` the proxy accepts POST for `account-status`,
+`owner-inventory`, `close-owner` and `purge-owner`. Only the account
+coordinator header carries authority. Plane verifies the credential and
+closure permit. No new shared secret is needed.

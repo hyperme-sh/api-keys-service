@@ -38,7 +38,6 @@ auth_type = scram-sha-256
 auth_file = $directory/users
 admin_users = pool_admin
 pool_mode = transaction
-default_pool_size = 2
 max_prepared_statements = 200
 client_tls_sslmode = require
 client_tls_key_file = $directory/key.pem
