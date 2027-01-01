@@ -2,6 +2,7 @@
 from importlib.metadata import version
 import os
 from urllib.parse import urlsplit
+from typing import Literal
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -21,9 +22,8 @@ def origin():
     raise HTTPException(503, "Plane origin unavailable")
 
 
-async def forward(request, path, *, internal=False):
+async def forward(request, path, *, required="Authorization"):
     headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    required = "X-Internal-Token" if internal else "Authorization"
     for name in (required, "X-Tenant-ID", "Idempotency-Key"):
         values = request.headers.getlist(name)
         if len(values) > 1:
@@ -80,11 +80,17 @@ def create_app():
 
     @app.post("/api/v1/internal/validate")
     async def validate(request: Request):
-        return await forward(request, "internal/validate", internal=True)
+        return await forward(request, "internal/validate", required="X-Internal-Token")
 
     @app.post("/api/v1/internal/touch")
     async def touch(request: Request):
-        return await forward(request, "internal/touch", internal=True)
+        return await forward(request, "internal/touch", required="X-Internal-Token")
+
+    @app.post("/api/v1/api-keys/internal/{operation}", include_in_schema=False)
+    async def closure(request: Request, operation: Literal[
+        "account-status", "owner-inventory", "close-owner", "purge-owner",
+    ]):
+        return await forward(request, f"api-keys/internal/{operation}", required="X-Account-Lifecycle-Token")
 
     return app
 
